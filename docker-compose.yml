@@ -1,0 +1,24 @@
+# Runs the app behind SWAG on its own subdomain, with no ports published.
+# See deploy/README.md for setup steps.
+services:
+  eghs:
+    build: .
+    image: eghs:latest
+    container_name: eghs
+    restart: unless-stopped
+    volumes:
+      - eghs-data:/data
+    networks:
+      - swag
+    # For a quick local test without SWAG, uncomment:
+    # ports:
+    #   - "8080:8080"
+
+volumes:
+  eghs-data:
+
+networks:
+  swag:
+    # The Docker network your SWAG container is on. Change the name to match (docker network ls).
+    external: true
+    name: ${SWAG_NETWORK:-swag_default}

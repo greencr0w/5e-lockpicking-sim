@@ -95,12 +95,27 @@ export function addNode(enc: Encounter, type: NodeType, partial: Partial<NetNode
   }
   const parentId = partial.parentId ?? (type === 'entry' ? null : entryNode(enc).id);
   const parent = parentId ? getNode(enc, parentId) : undefined;
-  const position: Position = partial.position ?? {
-    x: (parent?.position.x ?? 0) + 40 * childrenOf(enc, parentId ?? '').length,
-    y: (parent?.position.y ?? 0) + 140,
-  };
+  const position: Position = partial.position ?? freeSpot(enc, parent?.position ?? { x: 0, y: 0 });
   const node = makeNode(type, { tier: parent?.tier ?? 0, ...partial, parentId, position });
   return { encounter: touch(enc, [...enc.nodes, node]), node };
+}
+
+const SLOT_W = 170;
+const SLOT_H = 140;
+
+/** First spot below the parent that no other node is using, working outwards. */
+export function freeSpot(enc: Encounter, near: Position): Position {
+  const y = near.y + SLOT_H;
+  const taken = (x: number, yy: number) =>
+    enc.nodes.some((n) => Math.abs(n.position.x - x) < SLOT_W - 10 && Math.abs(n.position.y - yy) < SLOT_H - 30);
+  for (let row = 0; row < 20; row++) {
+    for (let i = 0; i < 12; i++) {
+      const offset = i === 0 ? 0 : Math.ceil(i / 2) * SLOT_W * (i % 2 ? 1 : -1);
+      const p = { x: near.x + offset, y: y + row * SLOT_H };
+      if (!taken(p.x, p.y)) return p;
+    }
+  }
+  return { x: near.x, y };
 }
 
 export type NodePatch = Partial<Omit<NetNode, 'id' | 'parentId'>>;

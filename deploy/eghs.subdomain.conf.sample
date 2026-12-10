@@ -1,0 +1,27 @@
+## SWAG reverse proxy for the hacking simulator.
+## Copy to /config/nginx/proxy-confs/eghs.subdomain.conf in your SWAG volume,
+## change server_name to your subdomain, then restart SWAG.
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+
+    server_name eghs.*;
+
+    include /config/nginx/ssl.conf;
+
+    client_max_body_size 10m;
+
+    location / {
+        include /config/nginx/proxy.conf;
+        include /config/nginx/resolver.conf;
+        set $upstream_app eghs;
+        set $upstream_port 8080;
+        set $upstream_proto http;
+        proxy_pass $upstream_proto://$upstream_app:$upstream_port;
+
+        # WebSockets (used from stage 3 for live play)
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
+    }
+}

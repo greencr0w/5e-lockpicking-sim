@@ -227,3 +227,12 @@ describe('player view keeps secrets', () => {
     expect(v.nodes.find((n) => n.id === ids.entry)!.hackable).toBe(false);
   });
 });
+
+describe('auto placement', () => {
+  it('never stacks new nodes on top of each other', () => {
+    let enc = createEncounter(eg);
+    for (let i = 0; i < 8; i++) enc = addNode(enc, 'directory').encounter;
+    const spots = new Set(enc.nodes.map((n) => `${n.position.x},${n.position.y}`));
+    expect(spots.size).toBe(enc.nodes.length);
+  });
+});
