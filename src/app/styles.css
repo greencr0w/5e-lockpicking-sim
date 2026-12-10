@@ -230,3 +230,116 @@ details.panel summary { cursor: pointer; font-family: var(--mono); font-weight: 
 .library.narrow form { display: grid; gap: 0.5rem; margin: 0.75rem 0; }
 .library.narrow table { width: 100%; border-collapse: collapse; }
 .library.narrow td, .library.narrow th { text-align: left; padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--line, #234); }
+
+/* ------------------------------------------------------------------
+   Medieval, mechanical layer: square forged shapes, riveted plates,
+   iron rods for links, ledger frames. Loaded last so it wins.
+   ------------------------------------------------------------------ */
+:root {
+  --iron: #4a3d31;
+  --iron-hi: #6b5843;
+  --rivet: radial-gradient(circle at 35% 35%, #8a7356 0 1px, #3a2e23 2px, transparent 2.5px);
+}
+*, *::before, *::after { border-radius: 0 !important; }
+
+/* Scrollbars: thin iron bars */
+* { scrollbar-width: thin; scrollbar-color: var(--iron) #0a0806; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #0a0806; }
+::-webkit-scrollbar-thumb { background: var(--iron); border: 2px solid #0a0806; }
+
+/* Title bar: a carved lintel with a double rule */
+.topbar { border-bottom: 3px double var(--iron-hi); box-shadow: 0 2px 0 #000, 0 6px 12px rgba(0, 0, 0, 0.6); padding: 0.5rem 1.2rem; }
+.brand::before, .brand::after { content: '⚜'; font-size: 0.8em; color: var(--bronze); margin: 0 0.5em; text-shadow: none; }
+.brand::before { margin-left: 0; }
+.brand small { order: 3; }
+
+/* Riveted plate: four corner rivets */
+.btn, .chip, .counter, .net-node, .hacker, .list--cards li, .alert, .banner {
+  background-image: var(--rivet), var(--rivet), var(--rivet), var(--rivet), var(--plate);
+  background-size: 8px 8px, 8px 8px, 8px 8px, 8px 8px, auto;
+  background-position: 1px 1px, calc(100% - 1px) 1px, 1px calc(100% - 1px), calc(100% - 1px) calc(100% - 1px), 0 0;
+  background-repeat: no-repeat;
+}
+.btn { border: 2px solid var(--iron); border-top-color: var(--iron-hi); border-bottom-color: #000; padding: 0.3rem 0.95rem; }
+.btn:hover:not(:disabled), .btn:focus-visible { box-shadow: inset 0 0 0 1px rgba(224, 149, 47, 0.35); border-color: var(--bronze); }
+.btn--primary {
+  background-image: var(--rivet), var(--rivet), var(--rivet), var(--rivet), linear-gradient(180deg, #c08a4a 0%, #8a5a2b 100%);
+  border-color: #5e3d1c; border-top-color: #d49b56;
+}
+.btn--primary:hover:not(:disabled) { background-image: var(--rivet), var(--rivet), var(--rivet), var(--rivet), linear-gradient(180deg, #d49b56 0%, #9a6632 100%); }
+.chip, .counter { border: 2px solid var(--iron); padding: 0.15rem 0.7rem; }
+.chip--warn { color: var(--torch); border-color: #6b4515; }
+.chip--danger, .counter--alert { color: #e8705f; border-color: #7a2219; }
+.chip--good {
+  background-image: var(--rivet), var(--rivet), var(--rivet), var(--rivet), linear-gradient(180deg, #c08a4a 0%, #8a5a2b 100%);
+}
+.alert, .banner { border-width: 2px; }
+.alert--danger, .alert--warn { background-blend-mode: normal; }
+
+/* Toolbar: a beam the plates hang on */
+.toolbar { background: linear-gradient(180deg, #1c1611, #110d0a); border-bottom: 2px solid #000; box-shadow: inset 0 1px 0 rgba(255, 230, 190, 0.05), 0 1px 0 var(--iron); }
+
+/* Square forged inputs */
+input, select, textarea { border: 2px solid var(--iron); border-top-color: #000; }
+select {
+  appearance: none; -webkit-appearance: none; padding-right: 1.8rem;
+  background: #0a0806 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23a8743c'/%3E%3C/svg%3E") no-repeat right 0.6rem center;
+}
+.btn + select, .toolbar select { font-family: var(--mono); font-weight: 600; font-size: 0.82rem; letter-spacing: 0.04em; }
+input[type='checkbox'], input[type='radio'] {
+  appearance: none; -webkit-appearance: none; width: 15px; height: 15px; margin: 0; padding: 0;
+  border: 2px solid var(--iron-hi); background: #0a0806; display: inline-grid; place-content: center; cursor: pointer; flex: none;
+  box-shadow: inset 0 1px 2px #000;
+}
+input[type='radio'] { transform: rotate(45deg); }
+input[type='checkbox']:checked::before { content: '✕'; color: var(--torch); font: 700 11px/1 var(--plain); }
+input[type='radio']:checked::before { content: ''; width: 5px; height: 5px; background: var(--torch); }
+input[type='checkbox']:focus-visible, input[type='radio']:focus-visible { outline: 2px solid var(--bronze); outline-offset: 1px; }
+
+/* Side panel: a framed ledger */
+.side { border-left: 0; box-shadow: none; background: #120e0b; position: relative; outline: 2px solid #000; outline-offset: -8px; border: 8px solid #1b1510; border-left-width: 10px; border-image: linear-gradient(180deg, #2a2119, #17120d) 1; }
+.inspector h2 { border-bottom: 1px solid var(--iron); padding-bottom: 0.35rem; }
+details.panel { border-top: 1px solid var(--iron); }
+details.panel summary { list-style: none; }
+details.panel summary::-webkit-details-marker { display: none; }
+details.panel summary::before { content: '✥'; color: var(--bronze); margin-right: 0.5em; display: inline-block; transition: transform 0.2s; }
+details.panel[open] summary::before { transform: rotate(45deg); }
+
+/* Log: a ruled chronicle */
+.terminal {
+  position: relative; border-top: 3px double var(--iron-hi); padding-top: 0;
+  background:
+    repeating-linear-gradient(180deg, transparent 0, transparent calc(1.4em - 1px), rgba(168, 116, 60, 0.08) calc(1.4em - 1px), rgba(168, 116, 60, 0.08) 1.4em),
+    #0e0b08;
+  background-attachment: local;
+}
+.terminal::before {
+  content: 'Chronicle'; display: block; position: sticky; top: 0; z-index: 1;
+  font-family: var(--mono); font-weight: 700; font-size: 0.8rem; letter-spacing: 0.25em; text-transform: uppercase;
+  color: var(--bronze); text-align: center; padding: 0.35rem 0 0.3rem; margin: 0 -1rem 0.3rem;
+  background: #0e0b08; border-bottom: 1px solid var(--iron);
+}
+.terminal__prompt { color: var(--bronze); }
+.cursor { display: none; }
+
+/* Map: flagstone floor, iron rods, riveted plates */
+.map { background: radial-gradient(ellipse at center, #17120e 0%, #0a0806 100%); }
+.react-flow__edge-path { stroke: var(--iron-hi); stroke-width: 4; stroke-linecap: square; filter: drop-shadow(0 2px 1px rgba(0, 0, 0, 0.8)); }
+.edge-open .react-flow__edge-path { stroke: #9a7a4f; }
+.edge-locked .react-flow__edge-path { stroke: #4a3c2e; stroke-width: 4; stroke-dasharray: 3 7; stroke-linecap: round; }
+.react-flow__handle { width: 10px; height: 10px; background: #7a6448; border: 2px solid #1a140f; }
+.net-node { border: 2px solid var(--iron); border-top-color: var(--iron-hi); border-bottom-color: #000; padding: 0.55rem 0.5rem 0.4rem; }
+.net-node.is-locked { border-style: solid; border-color: #2e251c; }
+.net-node.is-locked .net-node__icon { opacity: 0.75; }
+.net-node.is-hackable { border-color: var(--torch); box-shadow: 0 0 0 1px #000, 0 0 14px rgba(224, 149, 47, 0.25), 0 4px 8px rgba(0, 0, 0, 0.7); }
+.net-node.is-selected { box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--verdigris), 0 4px 10px rgba(0, 0, 0, 0.8); }
+.net-node__name { border-top: 1px solid rgba(107, 88, 67, 0.5); margin-top: 0.25rem; padding-top: 0.2rem; }
+.react-flow__controls { box-shadow: none; border: 2px solid var(--iron); }
+.react-flow__controls button { background: #16120e; border: 0; border-bottom: 1px solid var(--iron); fill: var(--ink); }
+.react-flow__controls button:hover { background: #241c15; }
+
+/* Library list and cards: plain ledger rows */
+.list li { border-bottom: 1px solid var(--iron); }
+.list--cards li { border: 2px solid var(--iron); }
+h1.glow::after { content: ''; display: block; height: 6px; margin-top: 0.3rem; border-top: 3px double var(--iron-hi); width: 6rem; }

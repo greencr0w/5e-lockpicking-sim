@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Background, Controls, Handle, Position, ReactFlow, ReactFlowProvider } from '@xyflow/react';
+import { Background, BackgroundVariant, Controls, Handle, Position, ReactFlow, ReactFlowProvider } from '@xyflow/react';
 import type { Connection, Edge, Node, NodeChangeset, NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import type { NodeType, Position as XY } from '../../engine';
@@ -113,6 +113,7 @@ function MapInner({ items, selectedId, onSelect, editable = false, onMove, onLin
         id: `${i.parentId}->${i.id}`,
         source: i.parentId!,
         target: i.id,
+        type: 'step',
         className: i.open ? 'edge-open' : 'edge-locked',
         selectable: false,
         deletable: false,
@@ -140,7 +141,7 @@ function MapInner({ items, selectedId, onSelect, editable = false, onMove, onLin
       minZoom={0.2}
       proOptions={{ hideAttribution: false }}
     >
-      <Background gap={20} size={1} color="#2a2119" />
+      <Background variant={BackgroundVariant.Lines} gap={[160, 80]} lineWidth={1} color="#1d1712" />
       <Controls showInteractive={false} />
     </ReactFlow>
   );
