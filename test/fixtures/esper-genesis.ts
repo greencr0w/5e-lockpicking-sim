@@ -1,10 +1,15 @@
-import type { Ruleset, SkillDef, TierDef } from '../../engine/ruleset';
-import { getSetting, tierDef } from '../../engine/ruleset';
-import { daemonActive } from '../../engine/session';
-import { NODE_TYPES } from '../../engine/types';
-import type { CheckInput, RollMode } from '../../engine/types';
+import type { Ruleset, SkillDef, TierDef } from '../../src/engine/ruleset';
+import { getSetting, tierDef } from '../../src/engine/ruleset';
+import { daemonActive } from '../../src/engine/session';
+import { NODE_TYPES } from '../../src/engine/types';
+import type { CheckInput, RollMode } from '../../src/engine/types';
 
 /**
+ * TEST FIXTURE: the Esper Genesis ruleset from the hacking sim, kept unchanged so the
+ * engine tests stay identical to greencr0w/sfhs-public and fixes port across easily.
+ * The app itself ships only dnd5e-locks.
+ *
+ *
  * Esper Genesis (5e sci-fi) ruleset. Numbers follow Green's "Esper hacking notes"
  * as captured in the build plan v2.1, plus the plan's homebrew for Security
  * Daemon, Purge Protocol, Trace and Threats. Rules are described in our own

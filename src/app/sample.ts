@@ -3,38 +3,40 @@ import type { Encounter, NetNode, Ruleset } from '../engine';
 
 type Spec = [key: string, type: NetNode['type'], parent: string, x: number, y: number, partial?: Partial<NetNode> & { guardKeys?: string[] }];
 
-/** A ready-made network that uses every node type, for trying the app out. */
+/** A ready-made lock that uses every part type, for trying the app out. */
 export function demoEncounter(ruleset: Ruleset): Encounter {
-  let enc = createEncounter(ruleset, 'Demo: Kessler Freight Hub');
-  enc = { ...enc, nodes: enc.nodes.map((n) => ({ ...n, position: { x: 680, y: 0 } })) };
+  let enc = createEncounter(ruleset, "Demo: The Moneylender's Strongroom");
+  enc = { ...enc, nodes: enc.nodes.map((n) => ({ ...n, name: 'Strongroom Door', position: { x: 680, y: 0 } })) };
   const ids: Record<string, string> = { entry: enc.nodes[0]!.id };
+  // Phase 1 reuses the hacking node types: directory = pin, firewall = ward, root = bolt,
+  // security = Arcane Lock, feedback = poison needle, shockgrid = blade trap, and so on.
   const specs: Spec[] = [
-    ['lobby', 'directory', 'entry', 160, 160, { name: 'Lobby Kiosk', tier: 0, content: 'Welcome to Kessler Freight. Have a productive shift.' }],
-    ['visitors', 'data', 'lobby', 0, 320, { name: 'Visitor Log', tier: 0, content: 'Day 41: inspector Vahn, 09:40. Escorted to Ops.\nDay 42: no visitors. Captain says the password is still "aurora". Change it, Captain.' }],
-    ['door', 'control', 'lobby', 170, 320, { name: 'Cargo Bay Door', tier: 1, variant: 'door', content: 'The cargo bay door grinds open.' }],
-    ['reveal', 'reveal', 'lobby', 320, 320, { name: 'Diagnostic Port', tier: 1 }],
-    ['fw', 'firewall', 'entry', 680, 160, { name: 'Perimeter Firewall', tier: 2 }],
-    ['lock', 'lockout', 'entry', 1180, 160, { name: 'Terminal Lockout', tier: 2 }],
-    ['sec', 'security', 'fw', 480, 320, { name: 'SysOp Daemon', tier: 3 }],
-    ['crew', 'directory', 'fw', 660, 320, { name: 'Crew Records', tier: 2 }],
-    ['ops', 'directory', 'fw', 900, 320, { name: 'Operations', tier: 3 }],
-    ['core', 'directory', 'fw', 1240, 320, { name: 'Core Systems', tier: 4 }],
-    ['search', 'search', 'fw', 1420, 320, { name: 'Index Search', tier: 1 }],
-    ['log', 'data', 'crew', 480, 480, { name: "Captain's Log", tier: 2, password: 'aurora', content: 'The shipment in bay 3 is not machine parts. Do not let the inspector see the manifest.' }],
-    ['payroll', 'data', 'crew', 640, 480, { name: 'Payroll', tier: 1, membersOnly: true, content: 'Bonus to dock crew for "discretion": 4,000 credits each.' }],
-    ['alarm', 'alarm', 'crew', 800, 480, { name: 'Records Alarm', tier: 2, variant: 'siren' }],
-    ['camera', 'control', 'ops', 900, 640, { name: 'Camera Grid', tier: 3, variant: 'camera', content: 'Cameras on decks 1 to 3 loop the last ten minutes.' }],
-    ['hatch', 'skill', 'ops', 960, 480, { name: 'Maintenance Hatch', tier: 2, skill: 'mechanics', locked: true, content: 'The hatch opens onto a crawlspace to the core.' }],
-    ['turret', 'control', 'ops', 1080, 640, { name: 'Bay Turret', tier: 4, variant: 'turret', content: 'The bay turret powers down.' }],
-    ['feedback', 'feedback', 'ops', 1120, 480, { name: 'Ops Feedback', tier: 3, guardKeys: ['camera', 'turret'] }],
-    ['diag', 'diagnose', 'ops', 760, 640, { name: 'Diagnostics', tier: 2 }],
-    ['root', 'root', 'core', 1240, 480, { name: 'Root Shell', tier: 4 }],
-    ['manifest', 'data', 'core', 1420, 480, { name: 'Cargo Manifest', tier: 4, content: 'Bay 3: 12 crates, Crucible-grade esper resonators. Destination: unlisted.' }],
-    ['shell', 'fake-shell', 'core', 1600, 480, { name: 'Decoy Shell', tier: 4, guardKeys: ['manifest'], content: 'Bay 3: 12 crates, agricultural machine parts. Destination: Tarsis Colony.' }],
-    ['purge', 'wipe', 'core', 1420, 640, { name: 'Purge Protocol', tier: 3, trigger: 'fail', guardKeys: ['manifest'] }],
-    ['trace', 'trace', 'core', 1600, 640, { name: 'Intrusion Trace', tier: 3, variant: 'located', guardKeys: ['core'] }],
-    ['watchdog', 'threat', 'core', 1240, 640, { name: 'Watchdog ICE', tier: 4, guardKeys: ['root'] }],
-    ['shock', 'shockgrid', 'core', 1060, 800, { name: 'Core Shockgrid', tier: 3, guardKeys: ['root'], trigger: 'fail5' }],
+    ['latch', 'directory', 'entry', 160, 160, { name: 'Outer Latch', tier: 0, content: 'A simple latch on the outer grille. It lifts with a knife blade.' }],
+    ['ledger', 'data', 'latch', 0, 320, { name: 'Clerk\'s Ledger', tier: 0, content: 'Day 41: Lord Vahn, 300 gp, at 20% a month.\nDay 42: the master says the cellar word is still "aurora". Change it, master.' }],
+    ['grille', 'control', 'latch', 170, 320, { name: 'Iron Grille', tier: 1, variant: 'door', content: 'The iron grille swings open onto the stair.' }],
+    ['inspect', 'reveal', 'latch', 320, 320, { name: 'Scratched Keyplate', tier: 1 }],
+    ['ward', 'firewall', 'entry', 680, 160, { name: 'Warded Keyway', tier: 1 }],
+    ['jam', 'lockout', 'entry', 1180, 160, { name: 'Jamming Plate', tier: 1 }],
+    ['arcane', 'security', 'ward', 480, 320, { name: 'Arcane Lock', tier: 2 }],
+    ['pin1', 'directory', 'ward', 660, 320, { name: 'First Pin', tier: 1 }],
+    ['pin2', 'directory', 'ward', 900, 320, { name: 'Second Pin', tier: 2 }],
+    ['pin3', 'directory', 'ward', 1240, 320, { name: 'Third Pin', tier: 3 }],
+    ['detect', 'search', 'ward', 1420, 320, { name: 'Detect Magic', tier: 1 }],
+    ['letters', 'data', 'pin1', 480, 480, { name: 'Bundle of Letters', tier: 1, password: 'aurora', content: 'The chest in the cellar is not coin. Do not let the magistrate see the bill of sale.' }],
+    ['purse', 'data', 'pin1', 640, 480, { name: 'Hidden Purse', tier: 1, membersOnly: true, content: '40 gp and a signet ring with a stranger\'s crest.' }],
+    ['bell', 'alarm', 'pin1', 800, 480, { name: 'Door Bell', tier: 1, variant: 'siren' }],
+    ['shutter', 'control', 'pin2', 900, 640, { name: 'Window Shutters', tier: 2, variant: 'camera', content: 'The shutters drop; nobody outside can see in.' }],
+    ['panel', 'skill', 'pin2', 960, 480, { name: 'Loose Panel', tier: 2, skill: 'investigation', locked: true, content: 'Behind the panel a narrow gap runs to the bolt housing.' }],
+    ['portcullis', 'control', 'pin2', 1080, 640, { name: 'Cellar Portcullis', tier: 3, variant: 'generic', content: 'The cellar portcullis rattles up.' }],
+    ['needle', 'feedback', 'pin2', 1120, 480, { name: 'Poison Needle', tier: 2, guardKeys: ['shutter', 'portcullis'] }],
+    ['feel', 'diagnose', 'pin2', 760, 640, { name: 'Feel the Pins', tier: 1 }],
+    ['bolt', 'root', 'pin3', 1240, 480, { name: 'Main Bolt', tier: 3 }],
+    ['sale', 'data', 'pin3', 1420, 480, { name: 'Bill of Sale', tier: 3, content: 'Sold: one child of the Vahn house, to the Red Hand. Paid in full.' }],
+    ['falseset', 'fake-shell', 'pin3', 1600, 480, { name: 'False Set', tier: 3, guardKeys: ['sale'], content: 'Sold: one cart and two mules, to the Red Hand. Paid in full.' }],
+    ['acid', 'wipe', 'pin3', 1420, 640, { name: 'Acid Vial', tier: 2, trigger: 'fail', guardKeys: ['sale'] }],
+    ['patrol', 'trace', 'pin3', 1600, 640, { name: 'Night Watch Patrol', tier: 2, variant: 'located', guardKeys: ['pin3'] }],
+    ['guardian', 'threat', 'pin3', 1240, 640, { name: 'Animated Lock', tier: 3, guardKeys: ['bolt'] }],
+    ['blade', 'shockgrid', 'pin3', 1060, 800, { name: 'Scything Blade', tier: 2, guardKeys: ['bolt'], trigger: 'fail5' }],
   ];
   for (const [key, type, parent, x, y, partial = {}] of specs) {
     const { guardKeys, ...rest } = partial;

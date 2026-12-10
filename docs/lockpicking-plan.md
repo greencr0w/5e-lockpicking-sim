@@ -72,7 +72,7 @@ Sources: [SRD 5.1 Traps](https://dnd-srd-sphinx.readthedocs.io/en/latest/traps.h
 
 ## Phases
 
-1. Rename and rebrand; replace the Esper Genesis ruleset with `dnd5e-locks` (tiers, checks, phrases, trap tables, Arcane Lock).
+1. Rename and rebrand; replace the Esper Genesis ruleset with `dnd5e-locks` (tiers, checks, phrases, trap tables, Arcane Lock). **Done.**
 2. Replace node types, labels and icons with the lock set; remove hacking-only panels; update tests.
 3. Lock face player view and icons.
 4. Optional: "all pins set" gate, pick breakage, trap result card.

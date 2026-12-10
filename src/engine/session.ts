@@ -490,11 +490,13 @@ function fireTrap(enc: Encounter, s: Session, rs: Ruleset, trap: NetNode, actor:
       }
       break;
     case 'shockgrid': {
-      const dice = rs.shockgridDice(trap.tier);
-      const rolls = rollDice(dice, 6, rng);
+      const td = rs.trapDamage?.(trap.tier, enc);
+      const dice = td?.count ?? rs.shockgridDice(trap.tier);
+      const die = td?.die ?? 6;
+      const rolls = rollDice(dice, die, rng);
       const dmg = rolls.reduce((a, b) => a + b, 0);
-      const dc = rs.nodeDc(trap, { encounter: enc, session: s });
-      say(s, rs, 'failure', 'shockgrid', { ...vars, dc, dice: `${dice}d6`, damage: dmg }, { nodeId: trap.id });
+      const dc = td?.saveDc ?? rs.nodeDc(trap, { encounter: enc, session: s });
+      say(s, rs, 'failure', 'shockgrid', { ...vars, dc, dice: `${dice}d${die}`, damage: dmg }, { nodeId: trap.id });
       break;
     }
     case 'lockout':

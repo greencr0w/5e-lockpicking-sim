@@ -8,6 +8,7 @@ import { WebSocket } from 'ws';
 import { createApp } from '../server/src/app';
 import { openDb } from '../server/src/db';
 import { sampleNetwork } from './helpers';
+import { dnd5eLocks } from '../src/rulesets/dnd5e-locks';
 
 let base = '';
 let close: () => void;
@@ -56,7 +57,7 @@ describe('online play server', () => {
   let p1 = '';
   let p2 = '';
   let code = '';
-  const { enc, ids } = sampleNetwork();
+  const { enc, ids } = sampleNetwork(dnd5eLocks);
   enc.nodes.find((n) => n.id === ids.dir)!.password = 'swordfish';
 
   it('sets up the first admin, then refuses a second setup', async () => {
@@ -122,9 +123,9 @@ describe('online play server', () => {
     g.send({ t: 'room', cmd: { type: 'secretRolls', on: true } });
     await a.next((m) => m.t === 'state' && m.secretRolls);
     a.send({ t: 'act', action: { type: 'hack', nodeId: ids.dir, check: { total: 99, mode: 'normal', bonus: -20 } } });
-    const after = await b.next((m) => m.t === 'state' && m.view.log.some((l: Msg) => /ACCESS/.test(l.text)));
+    const after = await b.next((m) => m.t === 'state' && m.view.log.some((l: Msg) => /dir (sets|won)/.test(l.text)));
     const last = after.view.log.at(-1);
-    expect(last.text).toMatch(/^ACCESS (GRANTED|DENIED): dir\.$/);
+    expect(last.text).toMatch(/^(CLICK: dir sets|dir won.t give)\.$/);
     a.send({ t: 'act', action: { type: 'gmSetRoot', root: true }, id: 3 });
     expect((await a.next((m) => m.t === 'error')).message).toMatch(/Only the GM/);
 

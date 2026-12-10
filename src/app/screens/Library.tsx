@@ -67,7 +67,7 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
               go(`edit/${enc.id}`);
             }}
           >
-            Demo network
+            Demo lock
           </button>
           <button className="btn" onClick={() => file.current?.click()}>
             Import

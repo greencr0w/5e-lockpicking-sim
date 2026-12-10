@@ -1,3 +1,2 @@
-/** Working title. The final app name is still open (build plan, "Decisions still open"). */
-export const APP_NAME = 'EG Hacking Sim';
-export const APP_SUBTITLE = 'working title · unofficial Esper Genesis tool';
+export const APP_NAME = '5e Lockpicking Sim';
+export const APP_SUBTITLE = 'unofficial D&D 5e (2014) locks and traps tool';
