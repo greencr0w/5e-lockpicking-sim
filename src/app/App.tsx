@@ -5,6 +5,8 @@ import { APP_NAME, APP_SUBTITLE } from './meta';
 import { Credits } from './screens/Credits';
 import { Editor } from './screens/Editor';
 import { Library } from './screens/Library';
+import { Account, Invite, Join, Login, Room } from './screens/Online';
+import { refreshAuth, useAuth } from './session-store';
 import { Play } from './screens/Play';
 import { Run } from './screens/Run';
 import { loadAll, loadEncounter, loadPrefs, loadSession, savePrefs } from './storage';
@@ -20,6 +22,11 @@ export function App() {
     savePrefs(next);
   };
 
+  const auth = useAuth();
+  useEffect(() => {
+    void refreshAuth();
+  }, []);
+
   useEffect(() => {
     document.body.classList.toggle('scanlines', prefs.scanlines && !prefs.reduceMotion);
     document.body.classList.toggle('reduce-motion', prefs.reduceMotion);
@@ -31,6 +38,11 @@ export function App() {
   const ruleset = encounter ? findRuleset(encounter.ruleset.id, encounter.ruleset.version) : undefined;
 
   if (view === 'credits') body = <Credits />;
+  else if (view === 'login') body = <Login next={id} />;
+  else if (view === 'invite' && id) body = <Invite token={id} />;
+  else if (view === 'join') body = <Join />;
+  else if (view === 'account') body = <Account />;
+  else if (view === 'room' && id) body = <Room code={id.toUpperCase()} prefs={prefs} />;
   else if (!view || !id) body = <Library encounters={loadAll()} />;
   else if (!encounter) body = <Missing text="That network is not on this device." />;
   else if (!ruleset)
@@ -59,6 +71,22 @@ export function App() {
         <label className="check">
           <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => setPref({ reduceMotion: e.target.checked })} /> Reduce motion
         </label>
+        {!isPlayerWindow && auth.server && (
+          <>
+            <a className="link" href="#/join">
+              Join
+            </a>
+            {auth.me ? (
+              <a className="link" href="#/account">
+                {auth.me.username}
+              </a>
+            ) : (
+              <a className="link" href="#/login">
+                Sign in
+              </a>
+            )}
+          </>
+        )}
         {!isPlayerWindow && (
           <a className="link" href="#/credits">
             Credits

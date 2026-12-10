@@ -147,6 +147,8 @@ export interface CheckInput {
   actor?: string;
   /** Situation modifier ids that applied (ruleset-defined). */
   modifiers?: string[];
+  /** Ask the server to roll (secret rolls): dice are rolled with `bonus` and `mode`, and `total` is ignored. */
+  request?: boolean;
 }
 
 export interface NodeState {
@@ -180,6 +182,8 @@ export interface LogEntry {
   nodeId?: string;
   /** If true, only the GM sees this entry. */
   gmOnly?: boolean;
+  /** Version without numbers, shown to players when the GM uses secret rolls. */
+  publicText?: string;
 }
 
 export interface HackerState {

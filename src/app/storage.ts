@@ -79,6 +79,13 @@ export function saveEncounter(enc: Encounter, opts: { snapshot?: boolean } = {})
   write(K.enc(enc.id), enc);
 }
 
+/** Writes an encounter as-is (used when pulling from the server; no version snapshot). */
+export function writeEncounterRaw(enc: Encounter) {
+  const ids = listIds();
+  if (!ids.includes(enc.id)) write(K.index, [...ids, enc.id]);
+  write(K.enc(enc.id), enc);
+}
+
 export function loadVersions(id: string): Version[] {
   return read<Version[]>(K.versions(id)) ?? [];
 }

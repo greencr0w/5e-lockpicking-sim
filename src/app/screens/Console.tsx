@@ -1,51 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  attemptHack,
-  buildView,
-  cleanseFeedback,
-  disconnect,
-  enterPassword,
-  getNode,
-  gmAddHacker,
-  gmCancelPurge,
-  gmClearLockout,
-  gmExecutePurge,
-  gmFireTrap,
-  gmReconnect,
-  gmRemoveHacker,
-  gmRestoreData,
-  gmSetArmed,
-  gmSetConnection,
-  gmSetDiscovered,
-  gmSetRoot,
-  gmSetThreat,
-  gmSetUnlocked,
-  gmStopTrace,
-  gmUpdateHacker,
-  isCountermeasure,
-  lockoutBypass,
-  nextRound,
-  purgeCopy,
-  rootOpen,
-  search,
-  setPaused,
-  spotDecoy,
-  startSession,
-  threatAction,
-  threatHelp,
-  tick,
-  traceAction,
-  useControl as operateControl,
-} from '../../engine';
-import type { CheckInput, ConnectionType, Encounter, HackerState, Ruleset, Session, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
-import { CheckForm } from '../components/HackPanel';
+import { useEffect, useRef, useState } from 'react';
+import { isCountermeasure } from '../../engine';
+import type { Action, CheckInput, ConnectionType, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
+import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
 import { TerminalLog } from '../components/TerminalLog';
-import { go } from '../hooks';
+import type { Controller } from '../controller';
 import { Icon, iconFor } from '../icons';
 import { TYPE_LABEL } from '../labels';
-import { saveSession } from '../storage';
 import type { Prefs } from '../storage';
 
 const ABILITY: Record<string, string> = { Str: 'Strength', Dex: 'Dexterity', Con: 'Constitution', Int: 'Intelligence', Wis: 'Wisdom', Cha: 'Charisma' };
@@ -73,59 +35,56 @@ function checkLabel(rs: Ruleset, node: { type: string }, skill: string | null): 
 }
 
 /**
- * The play screen. The GM window and the player window both render from a
- * View (buildView); the player's never contains secrets.
+ * The play screen. The GM and the players render from a View (buildView); a
+ * player's never contains secrets. Every change goes through ctl.dispatch, which
+ * runs the rules locally (table mode) or on the server (online play).
  */
-export function Console({ encounter, ruleset, session, gm, prefs }: { encounter: Encounter; ruleset: Ruleset; session: Session | null; gm: boolean; prefs: Prefs }) {
+export function Console({
+  ctl,
+  ruleset,
+  prefs,
+  toolbarExtra,
+  sideExtra,
+}: {
+  ctl: Controller;
+  ruleset: Ruleset;
+  prefs: Prefs;
+  toolbarExtra?: React.ReactNode;
+  sideExtra?: React.ReactNode;
+}) {
+  const { view, gm, dispatch } = ctl;
   const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<{ id: string; kind: 'success' | 'failure' } | null>(null);
-  const [actor, setActor] = useState<string>('h1');
   const [now, setNow] = useState(() => Date.now());
-  const undo = useRef<Session[]>([]);
 
-  const live = useMemo(() => session ?? startSession(encounter, ruleset), [session, encounter, ruleset]);
-  useEffect(() => {
-    if (!session) saveSession(live, encounter.id);
-  }, [session, live, encounter.id]);
-
-  const view: View = useMemo(() => buildView(encounter, live, ruleset, { gm }), [encounter, live, ruleset, gm]);
-  const hacker: HackerState | undefined = view.hackers.find((h) => h.id === actor) ?? view.hackers[0];
+  const hacker: HackerState | undefined = view.hackers.find((h) => h.id === ctl.actor) ?? (ctl.fixedActor ? undefined : view.hackers[0]);
   const actorId = hacker?.id;
 
-  // Real-time countdowns.
+  // Flash a node when its hack result arrives (locally or from the server).
+  const lastLogId = useRef(view.log.at(-1)?.id ?? 0);
+  useEffect(() => {
+    const fresh = view.log.filter((l) => l.id > lastLogId.current);
+    lastLogId.current = view.log.at(-1)?.id ?? lastLogId.current;
+    const hit = [...fresh].reverse().find((l) => (l.event === 'hack-success' || l.event === 'hack-failure') && l.nodeId);
+    if (!hit) return;
+    setFlash({ id: hit.nodeId!, kind: hit.event === 'hack-success' ? 'success' : 'failure' });
+    const t = setTimeout(() => setFlash(null), 900);
+    return () => clearTimeout(t);
+  }, [view.log]);
+
+  // Redraw real-time clocks.
   const running = [view.trace, view.purge].some((c) => c && c.unit === 'seconds' && !c.paused);
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => {
-      const n = Date.now();
-      setNow(n);
-      const next = tick(encounter, live, ruleset, { now: n });
-      if (next !== live) saveSession(next, encounter.id);
-    }, 500);
+    const t = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(t);
-  }, [running, encounter, live, ruleset]);
+  }, [running]);
 
-  const commit = (next: Session) => {
-    undo.current = [...undo.current.slice(-49), live];
-    saveSession(next, encounter.id);
-    setError(null);
-  };
-  const run = (fn: () => Session) => {
-    try {
-      commit(fn());
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
-  const flashNode = (id: string, ok: boolean) => {
-    setFlash({ id, kind: ok ? 'success' : 'failure' });
-    setTimeout(() => setFlash(null), 900);
-  };
+  const act = (a: Action) => dispatch(a);
+  const check = (fn: (c: CheckInput) => Action) => (c: CheckInput) => dispatch(fn({ ...c, actor: actorId }));
 
   const skillIcon = (id: string) => ruleset.skills.find((s) => s.id === id)?.icon ?? ruleset.tools.find((t) => t.id === id)?.icon;
   const items: MapItem[] = view.nodes.map((n) => {
-    const real = getNode(encounter, n.id);
     const tags: string[] = [];
     let tone: MapItem['tone'] = isCountermeasure(n.type) ? 'countermeasure' : undefined;
     if (n.threat?.hostile) {
@@ -150,34 +109,26 @@ export function Console({ encounter, ruleset, session, gm, prefs }: { encounter:
       hiddenFromPlayers: gm ? !n.gm?.discovered : false,
       hackable: n.hackable || n.rootOpenable,
       flash: flash?.id === n.id ? flash.kind : undefined,
-      icon: iconFor({ type: n.type, variant: real?.variant, skill: real?.skill }, skillIcon),
+      icon: iconFor({ type: n.type, variant: n.variant, skill: n.skill }, skillIcon),
       tags,
       tone,
     };
   });
 
   const node = view.nodes.find((n) => n.id === selected);
-  const modifiers = ruleset.modifiers(encounter);
+  const modifiers = view.modifiers;
   const hostile = view.nodes.filter((n) => n.threat?.hostile && !n.destroyed);
   const anyErased = view.nodes.some((n) => n.erased);
-
-  const doCheck = (fn: (c: CheckInput) => Session, id?: string, ok?: (s: Session) => boolean) => (c: CheckInput) => {
-    try {
-      const next = fn({ ...c, actor: actorId });
-      commit(next);
-      if (id) flashNode(id, ok ? ok(next) : true);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
+  const canAct = gm || !!hacker;
 
   return (
+    <SecretRolls.Provider value={view.secretRolls && !gm}>
     <div className={`screen ${gm ? 'screen--run' : 'screen--play'}`}>
       <div className="toolbar">
         {!gm && <strong>{view.encounterName}</strong>}
         <span className="chip">Round {view.round}</span>
         {gm && (
-          <button className="btn" onClick={() => run(() => nextRound(encounter, live, ruleset, { now: Date.now() }))}>
+          <button className="btn" onClick={() => act({ type: 'nextRound' })}>
             Next round
           </button>
         )}
@@ -191,7 +142,7 @@ export function Console({ encounter, ruleset, session, gm, prefs }: { encounter:
           <select
             aria-label="Connection type"
             value={view.connection}
-            onChange={(e) => run(() => gmSetConnection(live, e.target.value as ConnectionType))}
+            onChange={(e) => act({ type: 'gmConnection', connection: e.target.value as ConnectionType })}
           >
             {(Object.keys(ruleset.connections) as ConnectionType[]).map((c) => (
               <option key={c} value={c}>
@@ -205,28 +156,20 @@ export function Console({ encounter, ruleset, session, gm, prefs }: { encounter:
         <span className="spacer" />
         {gm && (
           <>
-            <button className="btn" disabled={undo.current.length === 0} onClick={() => saveSession(undo.current.pop() ?? live, encounter.id)}>
+            <button className="btn" disabled={!ctl.canUndo} onClick={ctl.undo}>
               Undo
             </button>
             <button
               className="btn"
               onClick={() => {
-                if (window.confirm('Reset this session? Progress and the log are cleared. The network itself is not changed.')) {
-                  undo.current = [];
-                  saveSession(startSession(encounter, ruleset), encounter.id);
-                }
+                if (window.confirm('Reset this session? Progress and the log are cleared. The network itself is not changed.')) act({ type: 'reset' });
               }}
             >
               Reset
             </button>
-            <button className="btn" onClick={() => window.open(`#/play/${encounter.id}`, `eghs-play-${encounter.id}`, 'popup,width=1100,height=800')}>
-              Player window
-            </button>
-            <button className="btn" onClick={() => go(`edit/${encounter.id}`)}>
-              Edit
-            </button>
           </>
         )}
+        {toolbarExtra}
       </div>
 
       <Alerts
@@ -238,23 +181,24 @@ export function Console({ encounter, ruleset, session, gm, prefs }: { encounter:
         hacker={hacker}
         hostile={hostile}
         onSelect={setSelected}
+        canAct={canAct}
         act={{
-          lockoutBypass: doCheck((c) => lockoutBypass(encounter, live, ruleset, c).session),
-          clearLockout: () => run(() => gmClearLockout(live, ruleset)),
-          traceFight: doCheck((c) => traceAction(encounter, live, ruleset, c, { now: Date.now() }).session),
-          disconnect: () => run(() => disconnect(live, ruleset, actorId)),
-          pause: (which, p) => run(() => setPaused(live, which, p, Date.now())),
-          stopTrace: () => run(() => gmStopTrace(live, ruleset)),
-          purgeCopy: (ids) => doCheck((c) => purgeCopy(encounter, live, ruleset, ids, c).session),
-          executePurge: () => run(() => gmExecutePurge(encounter, live, ruleset)),
-          cancelPurge: () => run(() => gmCancelPurge(live, ruleset)),
-          cleanse: doCheck((c) => cleanseFeedback(live, ruleset, c).session),
-          reconnect: (id) => run(() => gmReconnect(live, ruleset, id)),
+          lockoutBypass: check((c) => ({ type: 'lockoutBypass', check: c })),
+          clearLockout: () => act({ type: 'gmClearLockout' }),
+          traceFight: check((c) => ({ type: 'traceFight', check: c })),
+          disconnect: () => act({ type: 'disconnect' }),
+          pause: (which, paused) => act({ type: 'pause', which, paused }),
+          stopTrace: () => act({ type: 'gmStopTrace' }),
+          purgeCopy: (ids) => check((c) => ({ type: 'purgeCopy', nodeIds: ids, check: c })),
+          executePurge: () => act({ type: 'gmExecutePurge' }),
+          cancelPurge: () => act({ type: 'gmCancelPurge' }),
+          cleanse: check((c) => ({ type: 'cleanse', check: c })),
+          reconnect: (id) => act({ type: 'gmReconnect', hackerId: id }),
         }}
       />
-      {error && (
+      {ctl.error && (
         <div className="banner banner--error" role="alert">
-          {error} <button onClick={() => setError(null)}>×</button>
+          {ctl.error} <button onClick={ctl.clearError}>×</button>
         </div>
       )}
 
@@ -262,10 +206,10 @@ export function Console({ encounter, ruleset, session, gm, prefs }: { encounter:
         <NetworkMap items={items} selectedId={selected} onSelect={setSelected} />
         <aside className="side">
           <div className="inspector">
-            {view.hackers.length > 1 && (
+            {!ctl.fixedActor && view.hackers.length > 1 && (
               <label className="field field--inline">
                 Acting as
-                <select value={actorId} onChange={(e) => setActor(e.target.value)}>
+                <select value={actorId} onChange={(e) => ctl.setActor?.(e.target.value)}>
                   {view.hackers.map((h) => (
                     <option key={h.id} value={h.id}>
                       {h.name}
@@ -274,13 +218,14 @@ export function Console({ encounter, ruleset, session, gm, prefs }: { encounter:
                 </select>
               </label>
             )}
-            {view.canSearch && (
+            {!gm && !hacker && <p className="hint">You are watching. The GM can make you a hacker.</p>}
+            {view.canSearch && canAct && (
               <form
                 className="inline-form"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const term = new FormData(e.currentTarget).get('term') as string;
-                  run(() => search(encounter, live, ruleset, term).session);
+                  act({ type: 'search', term });
                   e.currentTarget.reset();
                 }}
               >
@@ -293,24 +238,24 @@ export function Console({ encounter, ruleset, session, gm, prefs }: { encounter:
                 key={node.id}
                 node={node}
                 view={view}
-                encounter={encounter}
                 ruleset={ruleset}
                 gm={gm}
+                canAct={canAct}
                 hacker={hacker}
                 modifiers={modifiers}
                 act={{
-                  hack: doCheck((c) => attemptHack(encounter, live, ruleset, node.id, c, { now: Date.now() }).session, node.id, (s) => !!s.nodes[node.id]?.unlocked),
-                  password: (pw) => run(() => enterPassword(encounter, live, ruleset, node.id, pw, actorId)),
-                  rootOpen: () => run(() => rootOpen(encounter, live, ruleset, node.id)),
-                  spot: doCheck((c) => spotDecoy(encounter, live, ruleset, node.id, c).session),
-                  use: () => run(() => operateControl(encounter, live, ruleset, node.id, actorId)),
-                  threat: (a) => doCheck((c) => threatAction(encounter, live, ruleset, node.id, a, c).session, node.id, (s) => (s.threats[node.id]?.integrity ?? 0) < (live.threats[node.id]?.integrity ?? 0)),
-                  help: () => run(() => threatHelp(encounter, live, ruleset, node.id, hacker?.name ?? 'Support')),
-                  gmUnlock: (u) => run(() => gmSetUnlocked(encounter, live, ruleset, node.id, u)),
-                  gmDiscover: (d) => run(() => gmSetDiscovered(encounter, live, ruleset, node.id, d)),
-                  gmFire: () => run(() => gmFireTrap(encounter, live, ruleset, node.id, { now: Date.now() })),
-                  gmArm: (a) => run(() => gmSetArmed(encounter, live, node.id, a)),
-                  gmThreat: (p) => run(() => gmSetThreat(encounter, live, ruleset, node.id, p)),
+                  hack: check((c) => ({ type: 'hack', nodeId: node.id, check: c })),
+                  password: (text) => act({ type: 'password', nodeId: node.id, text }),
+                  rootOpen: () => act({ type: 'rootOpen', nodeId: node.id }),
+                  spot: check((c) => ({ type: 'spotDecoy', nodeId: node.id, check: c })),
+                  use: () => act({ type: 'useControl', nodeId: node.id }),
+                  threat: (a) => check((c) => ({ type: 'threat', nodeId: node.id, act: a, check: c })),
+                  help: () => act({ type: 'threatHelp', nodeId: node.id }),
+                  gmUnlock: (unlocked) => act({ type: 'gmUnlock', nodeId: node.id, unlocked }),
+                  gmDiscover: (discovered) => act({ type: 'gmDiscover', nodeId: node.id, discovered }),
+                  gmFire: () => act({ type: 'gmFire', nodeId: node.id }),
+                  gmArm: (armed) => act({ type: 'gmArm', nodeId: node.id, armed }),
+                  gmThreat: (patch) => act({ type: 'gmThreat', nodeId: node.id, patch }),
                 }}
               />
             ) : (
@@ -335,31 +280,33 @@ export function Console({ encounter, ruleset, session, gm, prefs }: { encounter:
               view={view}
               gm={gm}
               ruleset={ruleset}
-              onAdd={() => run(() => gmAddHacker(live, ruleset, `Hacker ${view.hackers.length + 1}`))}
-              onUpdate={(id, p) => run(() => gmUpdateHacker(live, ruleset, id, p))}
-              onRemove={(id) => run(() => gmRemoveHacker(live, id))}
-              onReconnect={(id) => run(() => gmReconnect(live, ruleset, id))}
+              onAdd={() => act({ type: 'gmAddHacker', name: `Hacker ${view.hackers.length + 1}` })}
+              onUpdate={(id, patch) => act({ type: 'gmUpdateHacker', hackerId: id, patch })}
+              onRemove={(id) => act({ type: 'gmRemoveHacker', hackerId: id })}
+              onReconnect={(id) => act({ type: 'gmReconnect', hackerId: id })}
             />
             {gm && (
               <details className="panel">
                 <summary>GM tools</summary>
                 <div className="btn-row">
-                  <button className="btn" onClick={() => run(() => gmSetRoot(live, ruleset, !view.root))}>
+                  <button className="btn" onClick={() => act({ type: 'gmSetRoot', root: !view.root })}>
                     {view.root ? 'Remove root access' : 'Grant root access'}
                   </button>
                   {anyErased && (
-                    <button className="btn" onClick={() => run(() => gmRestoreData(live, ruleset))}>
+                    <button className="btn" onClick={() => act({ type: 'gmRestoreData' })}>
                       Restore erased data
                     </button>
                   )}
                 </div>
               </details>
             )}
+            {sideExtra}
           </div>
           <TerminalLog entries={view.log} reduceMotion={prefs.reduceMotion} showGmOnly={gm} />
         </aside>
       </div>
     </div>
+    </SecretRolls.Provider>
   );
 }
 
@@ -387,12 +334,14 @@ function Alerts({
   hostile,
   onSelect,
   act,
+  canAct,
 }: {
   view: View;
   gm: boolean;
+  canAct: boolean;
   now: number;
   ruleset: Ruleset;
-  modifiers: ReturnType<Ruleset['modifiers']>;
+  modifiers: View['modifiers'];
   hacker?: HackerState;
   hostile: ViewNode[];
   onSelect(id: string): void;
@@ -417,10 +366,10 @@ function Alerts({
       {view.lockout && (
         <div className="alert alert--danger" role="alert">
           <strong>LOCKOUT</strong> {view.lockout.nodeName} has frozen the terminal.
-          <details>
+          {canAct && <details>
             <summary>Bypass by hand</summary>
             <CheckForm ruleset={ruleset} title="Bypass lockout" check={ruleset.checks.lockoutBypass} dc={view.lockout.dc} onSubmit={act.lockoutBypass} />
-          </details>
+          </details>}
           {gm && (
             <button className="btn" onClick={act.clearLockout}>
               Lift lockout
@@ -432,13 +381,13 @@ function Alerts({
         <div className="alert alert--danger" role="alert">
           <strong>TRACE</strong> <span className="clock">{clockText(view.trace, now)}</span>
           {view.trace.paused && <span>(paused)</span>}
-          <details>
+          {canAct && <><details>
             <summary>Fight the trace</summary>
             <CheckForm ruleset={ruleset} title="Bounce the trace" check={ruleset.checks.traceEvade} dc={view.trace.dc} onSubmit={act.traceFight} modifiers={modifiers} feedback={hacker?.feedback} />
           </details>
           <button className="btn" onClick={act.disconnect}>
             Disconnect
-          </button>
+          </button></>}
           {gm && (
             <>
               <button className="btn" onClick={() => act.pause('trace', !view.trace!.paused)}>
@@ -455,7 +404,7 @@ function Alerts({
         <div className="alert alert--danger" role="alert">
           <strong>PURGE PROTOCOL</strong> erases all data in <span className="clock">{clockText(view.purge, now)}</span>
           {view.purge.paused && <span>(paused)</span>}
-          {!view.purge.copyUsed && copyable.length > 0 && (
+          {canAct && !view.purge.copyUsed && copyable.length > 0 && (
             <details>
               <summary>Copy files out (one attempt)</summary>
               <div className="mods">
@@ -498,7 +447,7 @@ function Alerts({
           </button>
         </div>
       ))}
-      {hacker?.feedback && (
+      {canAct && hacker?.feedback && (
         <div className="alert alert--warn">
           <strong>FEEDBACK</strong> {hacker.name} has disadvantage on Computers checks.
           <details>
@@ -529,26 +478,25 @@ interface NodeActions {
 function NodePanel({
   node,
   view,
-  encounter,
   ruleset,
   gm,
+  canAct,
   hacker,
   modifiers,
   act,
 }: {
   node: ViewNode;
   view: View;
-  encounter: Encounter;
   ruleset: Ruleset;
   gm: boolean;
+  canAct: boolean;
   hacker?: HackerState;
-  modifiers: ReturnType<Ruleset['modifiers']>;
+  modifiers: View['modifiers'];
   act: NodeActions;
 }) {
   const [threatAct, setThreatAct] = useState<ThreatAction>('attack');
-  const real = getNode(encounter, node.id);
-  const skill = real?.skill ?? null;
-  const atTable = !!(encounter.settings.threatsAtTable ?? ruleset.settings.find((s) => s.key === 'threatsAtTable')?.default);
+  const skill = node.skill;
+  const atTable = view.threatsAtTable;
   const t = node.threat;
   const threatCheck = threatAct === 'attack' ? ruleset.checks.threatAttack : threatAct === 'evade' ? ruleset.checks.threatEvade : ruleset.checks.threatProcess;
   const nameOf = (id: string) => view.nodes.find((n) => n.id === id)?.name ?? '?';
@@ -556,7 +504,7 @@ function NodePanel({
   return (
     <div className="stack">
       <h2>
-        <Icon name={iconFor({ type: node.type, variant: real?.variant, skill })} /> {node.name}
+        <Icon name={iconFor({ type: node.type, variant: node.variant, skill })} /> {node.name}
       </h2>
       <p className="readout">
         {TYPE_LABEL[node.type]}
@@ -569,12 +517,12 @@ function NodePanel({
       {node.unlocked && !node.erased && (
         <>
           {node.content !== undefined && <pre className="file">{node.content}</pre>}
-          {node.type === 'control' && (
+          {canAct && node.type === 'control' && (
             <button className="btn btn--primary" onClick={act.use}>
               Operate {node.name}
             </button>
           )}
-          {node.type !== 'entry' && (
+          {canAct && node.type !== 'entry' && (
             <details>
               <summary className="hint">Something feels off? Check for a decoy</summary>
               <CheckForm ruleset={ruleset} title="Scan for a decoy" check={ruleset.checks.spotDecoy} onSubmit={act.spot} />
@@ -583,13 +531,13 @@ function NodePanel({
         </>
       )}
 
-      {node.rootOpenable && (
+      {canAct && node.rootOpenable && (
         <button className="btn btn--primary" onClick={act.rootOpen}>
           Open with root access
         </button>
       )}
 
-      {node.hackable && (
+      {canAct && node.hackable && (
         <>
           <CheckForm
             ruleset={ruleset}
@@ -632,7 +580,9 @@ function NodePanel({
           <h3>
             Threat: integrity {t.integrity}/{t.maxIntegrity}
           </h3>
-          {atTable ? (
+          {!canAct && !gm ? (
+            <p className="hint">The hackers are fighting it.</p>
+          ) : atTable ? (
             gm ? (
               <label className="field">
                 HP (full matrix combat at the table)

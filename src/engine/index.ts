@@ -5,3 +5,4 @@ export * from './encounter';
 export * from './session';
 export * from './visibility';
 export * from './format';
+export * from './actions';

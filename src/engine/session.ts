@@ -341,6 +341,7 @@ export function attemptHack(
     const shell =
       !s.root && result.margin < 5 ? trapsGuarding(enc, s, nodeId).find((t) => t.type === 'fake-shell') : undefined;
     pushLog(s, 'success', 'hack-success', rs.messages.hackSuccess(node, result), { nodeId });
+    s.log.at(-1)!.publicText = phrase(rs, 'secretSuccess', { name: node.name });
     if (shell) {
       // The hacker thinks they are in. They are in a decoy.
       const ns = st(s, node);
@@ -361,11 +362,13 @@ export function attemptHack(
       ) {
         s.root = true;
         say(s, rs, 'success', 'rootOverkill', { name: node.name, margin: result.margin }, { nodeId });
+        s.log.at(-1)!.publicText = phrase(rs, 'rootAccess', { name: node.name });
       }
     }
   } else {
     recordFailure(s, actor);
     pushLog(s, 'failure', 'hack-failure', rs.messages.hackFailure(node, result), { nodeId });
+    s.log.at(-1)!.publicText = phrase(rs, 'secretFailure', { name: node.name });
     if (!s.root) {
       for (const trap of trapsGuarding(enc, s, nodeId)) {
         const trig = triggerOf(rs, trap);

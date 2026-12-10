@@ -1,6 +1,7 @@
 import { getNode } from './encounter';
 import { attemptBlock, canRootOpen, canSearch, daemonActive, guardedIds, nodeState } from './session';
-import type { Ruleset } from './ruleset';
+import { getSetting } from './ruleset';
+import type { Ruleset, SituationModifier } from './ruleset';
 import { isCountermeasure } from './types';
 import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Position, Session, ThreatState, TrapTrigger } from './types';
 
@@ -38,6 +39,8 @@ export interface ViewNode {
   position: Position;
   /** True if the hacker could attempt it now. */
   hackable: boolean;
+  /** Skill or tool id for skill nodes. */
+  skill: string | null;
   /** Root access can open it without a check. */
   rootOpenable: boolean;
   erased: boolean;
@@ -72,6 +75,11 @@ export interface View {
   hackers: HackerState[];
   canSearch: boolean;
   timeMode: 'rounds' | 'seconds';
+  /** Situation modifiers the hacker can tick. */
+  modifiers: SituationModifier[];
+  threatsAtTable: boolean;
+  /** Players' log lines hide totals and DCs; the server rolls for hackers. */
+  secretRolls: boolean;
 }
 
 /** Kept for stage 1 callers. */
@@ -86,8 +94,9 @@ const DECOY_TEXT = '[file index loaded]';
  * status and GM-only log lines never appear in it. In online play (stage 3)
  * the server sends players only this object.
  */
-export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, opts: { gm?: boolean } = {}): View {
+export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, opts: { gm?: boolean; secretRolls?: boolean } = {}): View {
   const gm = !!opts.gm;
+  const secret = !!opts.secretRolls;
   const showDcs = gm || enc.showDcsToPlayers || session.showAllDcs;
   const visible = new Set(enc.nodes.filter((n) => gm || nodeState(session, n.id).discovered).map((n) => n.id));
   const ctx = { encounter: enc, session };
@@ -106,6 +115,7 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
         parentId: n.parentId && visible.has(n.parentId) ? n.parentId : null,
         position: { ...n.position },
         hackable: ns.discovered && attemptBlock(enc, session, n.id) === null,
+        skill: n.type === 'skill' ? n.skill : null,
         rootOpenable: ns.discovered && canRootOpen(enc, session, n.id),
         erased: !!ns.erased,
         destroyed: !!ns.destroyed,
@@ -150,7 +160,12 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     encounterName: enc.name,
     rulesetId: enc.ruleset.id,
     nodes,
-    log: session.log.filter((l) => gm || !l.gmOnly).map((l) => ({ ...l })),
+    log: session.log
+      .filter((l) => gm || !l.gmOnly)
+      .map((l) => {
+        const { publicText, ...rest } = l;
+        return !gm && secret && publicText ? { ...rest, text: publicText } : rest;
+      }),
     failures: session.failures,
     failureThreshold: enc.failureThreshold,
     showDcs,
@@ -169,11 +184,14 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     hackers: Object.values(session.hackers).map((h) => ({ ...h })),
     canSearch: canSearch(enc, session),
     timeMode: timeSetting === 'seconds' ? 'seconds' : 'rounds',
+    modifiers: ruleset.modifiers(enc),
+    threatsAtTable: ruleset.settings.some((s) => s.key === 'threatsAtTable') && !!getSetting<boolean>(ruleset, enc, 'threatsAtTable'),
+    secretRolls: secret,
   };
 }
 
 /** The player's copy of the game. */
-export function playerView(enc: Encounter, session: Session, ruleset: Ruleset): View {
-  return buildView(enc, session, ruleset, { gm: false });
+export function playerView(enc: Encounter, session: Session, ruleset: Ruleset, opts: { secretRolls?: boolean } = {}): View {
+  return buildView(enc, session, ruleset, { gm: false, secretRolls: opts.secretRolls });
 }
 

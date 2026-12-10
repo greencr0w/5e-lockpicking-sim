@@ -181,6 +181,8 @@ export const esperGenesis: Ruleset = {
     searchNothing: 'Search "{term}": no matches.',
     newRound: '— Round {round} —',
     triggeredByGm: 'GM fired {name}.',
+    secretSuccess: 'ACCESS GRANTED: {name}.',
+    secretFailure: 'ACCESS DENIED: {name}.',
   },
   modifiers(enc) {
     const cred = modChoice(enc, 'modCredentials');

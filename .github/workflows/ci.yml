@@ -29,3 +29,11 @@ jobs:
           docker run -d --name eghs -p 8080:8080 eghs:ci
           for i in $(seq 1 20); do curl -fsS http://localhost:8080/healthz && break; sleep 1; done
           curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:8080/api/status | grep -q '"setupNeeded":true'
+          curl -fsS -X POST -H 'Content-Type: application/json' -d '{"username":"ci","password":"ci-password"}' http://localhost:8080/api/setup | grep -q '"username":"ci"'
+          docker restart eghs
+          for i in $(seq 1 20); do curl -fsS http://localhost:8080/healthz && break; sleep 1; done
+          # The account must survive a restart (it lives on the /data volume).
+          curl -fsS http://localhost:8080/api/status | grep -q '"setupNeeded":false'
+      - if: failure()
+        run: docker logs eghs

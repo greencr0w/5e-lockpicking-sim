@@ -140,6 +140,8 @@ export const PHRASE_KEYS = [
   'searchNothing',
   'newRound',
   'triggeredByGm',
+  'secretSuccess',
+  'secretFailure',
 ] as const;
 export type PhraseKey = (typeof PHRASE_KEYS)[number];
 

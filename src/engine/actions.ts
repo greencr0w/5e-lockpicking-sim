@@ -1,0 +1,178 @@
+import { rollDice } from './dice';
+import type { Rng } from './dice';
+import type { Ruleset } from './ruleset';
+import * as S from './session';
+import type { CheckInput, ConnectionType, Encounter, HackerState, Session, ThreatState } from './types';
+
+/**
+ * Every change to a running session, as data. The same reducer runs in table
+ * mode (in the browser) and in online play (on the server), so the server can
+ * check who is allowed to do what before anything happens.
+ */
+export type Action =
+  // Hacker actions (the GM may also take them, for any hacker)
+  | { type: 'hack'; nodeId: string; check: CheckInput }
+  | { type: 'password'; nodeId: string; text: string }
+  | { type: 'rootOpen'; nodeId: string }
+  | { type: 'spotDecoy'; nodeId: string; check: CheckInput }
+  | { type: 'useControl'; nodeId: string }
+  | { type: 'threat'; nodeId: string; act: S.ThreatAction; check: CheckInput }
+  | { type: 'threatHelp'; nodeId: string }
+  | { type: 'search'; term: string }
+  | { type: 'lockoutBypass'; check: CheckInput }
+  | { type: 'traceFight'; check: CheckInput }
+  | { type: 'disconnect' }
+  | { type: 'purgeCopy'; nodeIds: string[]; check: CheckInput }
+  | { type: 'cleanse'; check: CheckInput }
+  // GM only
+  | { type: 'nextRound' }
+  | { type: 'gmUnlock'; nodeId: string; unlocked: boolean }
+  | { type: 'gmDiscover'; nodeId: string; discovered: boolean }
+  | { type: 'gmFire'; nodeId: string }
+  | { type: 'gmArm'; nodeId: string; armed: boolean }
+  | { type: 'gmThreat'; nodeId: string; patch: Partial<ThreatState> }
+  | { type: 'gmClearLockout' }
+  | { type: 'pause'; which: 'trace' | 'purge'; paused: boolean }
+  | { type: 'gmStopTrace' }
+  | { type: 'gmExecutePurge' }
+  | { type: 'gmCancelPurge' }
+  | { type: 'gmRestoreData' }
+  | { type: 'gmSetRoot'; root: boolean }
+  | { type: 'gmConnection'; connection: ConnectionType }
+  | { type: 'gmAddHacker'; name: string; intMod?: number; proficiency?: number }
+  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback'>> }
+  | { type: 'gmRemoveHacker'; hackerId: string }
+  | { type: 'gmReconnect'; hackerId: string }
+  | { type: 'gmNote'; text: string; gmOnly?: boolean }
+  | { type: 'reset' };
+
+export const HACKER_ACTIONS = new Set<Action['type']>([
+  'hack',
+  'password',
+  'rootOpen',
+  'spotDecoy',
+  'useControl',
+  'threat',
+  'threatHelp',
+  'search',
+  'lockoutBypass',
+  'traceFight',
+  'disconnect',
+  'purgeCopy',
+  'cleanse',
+]);
+
+export type Role = 'gm' | 'hacker' | 'spectator';
+
+export interface ActionContext {
+  role: Role;
+  /** The hacker this person controls. Hackers can only act as themselves; the GM may pick any. */
+  actor?: string;
+  rng?: Rng;
+  now?: number;
+  /** Secret rolls: hackers may only ask the server to roll; their own totals are refused. */
+  secretRolls?: boolean;
+}
+
+export class ActionError extends Error {}
+
+/** May this role take this action? */
+export function allowed(role: Role, action: Action): boolean {
+  if (role === 'gm') return true;
+  if (role === 'hacker') return HACKER_ACTIONS.has(action.type);
+  return false;
+}
+
+function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext): CheckInput {
+  const mustRoll = check.request || (ctx.secretRolls && ctx.role !== 'gm');
+  const base: CheckInput = { ...check, actor: ctx.role === 'gm' ? (check.actor ?? ctx.actor) : ctx.actor };
+  if (!mustRoll) {
+    if (typeof check.total !== 'number' || !Number.isFinite(check.total)) throw new ActionError('A check needs a total');
+    return base;
+  }
+  const mode = check.mode === 'advantage' || check.mode === 'disadvantage' ? check.mode : 'normal';
+  const bonus = Number.isFinite(check.bonus) ? Math.max(-20, Math.min(30, Math.trunc(check.bonus!))) : 0;
+  const dice = rollDice(rs.diceForMode(mode), 20, ctx.rng);
+  return { ...base, mode, bonus, dice, total: rs.totalFromDice(dice, bonus, mode), request: false };
+}
+
+/** Applies one action. Throws ActionError (or Error from the rules) when it can't happen. */
+export function applyAction(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
+  if (!allowed(ctx.role, action)) throw new ActionError(ctx.role === 'spectator' ? 'Spectators can only watch' : 'Only the GM can do that');
+  if (ctx.role === 'hacker' && (!ctx.actor || !session.hackers[ctx.actor])) throw new ActionError('You are not a hacker in this session');
+  const o = { rng: ctx.rng, now: ctx.now ?? Date.now() };
+  const actor = ctx.actor;
+  const c = (check: CheckInput) => prepareCheck(rs, check, ctx);
+  switch (action.type) {
+    case 'hack':
+      return S.attemptHack(enc, session, rs, action.nodeId, c(action.check), o).session;
+    case 'password':
+      return S.enterPassword(enc, session, rs, action.nodeId, String(action.text ?? ''), actor);
+    case 'rootOpen':
+      return S.rootOpen(enc, session, rs, action.nodeId);
+    case 'spotDecoy':
+      return S.spotDecoy(enc, session, rs, action.nodeId, c(action.check)).session;
+    case 'useControl':
+      return S.useControl(enc, session, rs, action.nodeId, actor);
+    case 'threat':
+      if (!['attack', 'evade', 'process'].includes(action.act)) throw new ActionError('Unknown threat action');
+      return S.threatAction(enc, session, rs, action.nodeId, action.act, c(action.check), o).session;
+    case 'threatHelp':
+      return S.threatHelp(enc, session, rs, action.nodeId, (actor && session.hackers[actor]?.name) || 'Support');
+    case 'search':
+      return S.search(enc, session, rs, String(action.term ?? '')).session;
+    case 'lockoutBypass':
+      return S.lockoutBypass(enc, session, rs, c(action.check)).session;
+    case 'traceFight':
+      return S.traceAction(enc, session, rs, c(action.check), o).session;
+    case 'disconnect':
+      return S.disconnect(session, rs, actor);
+    case 'purgeCopy':
+      return S.purgeCopy(enc, session, rs, Array.isArray(action.nodeIds) ? action.nodeIds.map(String) : [], c(action.check)).session;
+    case 'cleanse':
+      return S.cleanseFeedback(session, rs, c(action.check)).session;
+    case 'nextRound':
+      return S.nextRound(enc, session, rs, o);
+    case 'gmUnlock':
+      return S.gmSetUnlocked(enc, session, rs, action.nodeId, !!action.unlocked);
+    case 'gmDiscover':
+      return S.gmSetDiscovered(enc, session, rs, action.nodeId, !!action.discovered);
+    case 'gmFire':
+      return S.gmFireTrap(enc, session, rs, action.nodeId, o);
+    case 'gmArm':
+      return S.gmSetArmed(enc, session, action.nodeId, !!action.armed);
+    case 'gmThreat':
+      return S.gmSetThreat(enc, session, rs, action.nodeId, action.patch ?? {});
+    case 'gmClearLockout':
+      return S.gmClearLockout(session, rs);
+    case 'pause':
+      return S.setPaused(session, action.which === 'purge' ? 'purge' : 'trace', !!action.paused, o.now);
+    case 'gmStopTrace':
+      return S.gmStopTrace(session, rs);
+    case 'gmExecutePurge':
+      return S.gmExecutePurge(enc, session, rs);
+    case 'gmCancelPurge':
+      return S.gmCancelPurge(session, rs);
+    case 'gmRestoreData':
+      return S.gmRestoreData(session, rs);
+    case 'gmSetRoot':
+      return S.gmSetRoot(session, rs, !!action.root);
+    case 'gmConnection':
+      if (!['basic', 'shallow', 'deep'].includes(action.connection)) throw new ActionError('Unknown connection type');
+      return S.gmSetConnection(session, action.connection);
+    case 'gmAddHacker':
+      return S.gmAddHacker(session, rs, String(action.name || 'Hacker').slice(0, 40), action.intMod, action.proficiency);
+    case 'gmUpdateHacker':
+      return S.gmUpdateHacker(session, rs, action.hackerId, action.patch ?? {});
+    case 'gmRemoveHacker':
+      return S.gmRemoveHacker(session, action.hackerId);
+    case 'gmReconnect':
+      return S.gmReconnect(session, rs, action.hackerId);
+    case 'gmNote':
+      return S.gmNote(session, String(action.text ?? '').slice(0, 500), action.gmOnly);
+    case 'reset':
+      return S.startSession(enc, rs);
+    default:
+      throw new ActionError('Unknown action');
+  }
+}

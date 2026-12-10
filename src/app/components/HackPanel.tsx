@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { rollDice } from '../../engine';
 import type { CheckInput, Ruleset, RollMode, SituationModifier } from '../../engine';
+
+/** True when the GM uses secret rolls: players send their bonus and the server rolls. */
+export const SecretRolls = createContext(false);
 
 /** Advantage and disadvantage cancel out, as in 5e. */
 export function combineModes(modes: RollMode[]): RollMode {
@@ -44,6 +47,7 @@ export function CheckForm({
   const [typed, setTyped] = useState('');
   const [ticked, setTicked] = useState<string[]>(feedback && modifiers?.some((m) => m.id === 'feedback') ? ['feedback'] : []);
   const [last, setLast] = useState<string | null>(null);
+  const secret = useContext(SecretRolls);
 
   const activeMods = (modifiers ?? []).filter((m) => ticked.includes(m.id));
   const mode = combineModes([manual, ...activeMods.map((m) => m.mode ?? 'normal')]);
@@ -51,6 +55,12 @@ export function CheckForm({
 
   const submit = () => {
     const mods = activeMods.map((m) => m.id);
+    if (secret) {
+      const b = Number.parseInt(bonus, 10) || 0;
+      setLast('Sent. The result is in the log.');
+      onSubmit({ total: 0, bonus: b, mode, actor, modifiers: mods, request: true });
+      return;
+    }
     if (how === 'roll') {
       const b = Number.parseInt(bonus, 10) || 0;
       const dice = rollDice(ruleset.diceForMode(mode), 20);
@@ -108,7 +118,7 @@ export function CheckForm({
           </label>
         ))}
       </fieldset>
-      <fieldset className="seg" aria-label="How to roll">
+      {!secret && <fieldset className="seg" aria-label="How to roll">
         <label className={how === 'roll' ? 'on' : ''}>
           <input type="radio" checked={how === 'roll'} onChange={() => setHow('roll')} />
           Roll for me
@@ -117,8 +127,13 @@ export function CheckForm({
           <input type="radio" checked={how === 'total'} onChange={() => setHow('total')} />
           I rolled
         </label>
-      </fieldset>
-      {how === 'roll' ? (
+      </fieldset>}
+      {secret ? (
+        <label className="field">
+          Bonus (the GM's table rolls in secret)
+          <input type="number" inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value)} />
+        </label>
+      ) : how === 'roll' ? (
         <label className="field">
           Bonus
           <input type="number" inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value)} />
@@ -130,7 +145,7 @@ export function CheckForm({
         </label>
       )}
       <button type="submit" className="btn btn--primary">
-        {submitLabel ?? (how === 'roll' ? (mode === 'normal' ? 'Roll 1d20' : `Roll 2d20 (${mode})`) : 'Submit')}
+        {secret ? 'Attempt' : submitLabel ?? (how === 'roll' ? (mode === 'normal' ? 'Roll 1d20' : `Roll 2d20 (${mode})`) : 'Submit')}
       </button>
       {last && <p className="hint">{last}</p>}
     </form>

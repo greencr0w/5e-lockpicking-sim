@@ -4,6 +4,7 @@ import type { Encounter } from '../../engine';
 import { RULESETS, findRuleset } from '../../rulesets';
 import { go } from '../hooks';
 import { demoEncounter } from '../sample';
+import { deleteRemote } from '../session-store';
 import { deleteEncounter, download, importEncounters, lastExport, markExported, saveEncounter } from '../storage';
 
 const REMIND_AFTER_DAYS = 7;
@@ -117,7 +118,7 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
                     <button
                       className="btn btn--danger"
                       onClick={() => {
-                        if (window.confirm(`Delete "${e.name}" from this device? Export it first if you want a copy.`)) deleteEncounter(e.id);
+                        if (window.confirm(`Delete "${e.name}" from this device? Export it first if you want a copy.`)) { deleteEncounter(e.id); deleteRemote(e.id); }
                       }}
                     >
                       Delete
