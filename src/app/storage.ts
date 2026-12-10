@@ -1,5 +1,6 @@
 import { importFile, readEncounter, reconcileSession } from '../engine';
 import type { Encounter, Session } from '../engine';
+import { findRuleset } from '../rulesets';
 
 /**
  * Local save in the browser. Every change is written at once; the last 10
@@ -92,7 +93,7 @@ export function deleteEncounter(id: string) {
 
 export function loadSession(enc: Encounter): Session | null {
   const s = read<Session>(K.session(enc.id));
-  return s ? reconcileSession(enc, s) : null;
+  return s ? reconcileSession(enc, s, findRuleset(enc.ruleset.id, enc.ruleset.version)) : null;
 }
 
 export function saveSession(s: Session | null, encId: string) {

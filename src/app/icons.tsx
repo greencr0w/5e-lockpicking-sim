@@ -15,7 +15,7 @@ export const NODE_ICON: Record<NodeType, string> = {
   data: 'module/data',
   control: 'module/control-generic',
   security: 'module/security',
-  threat: 'module/control-robot',
+  threat: 'module/control-robot', // stopgap until a Threat icon is chosen
   skill: 'skill/computers',
   alarm: 'trap/alarm',
   feedback: 'trap/feedback',
@@ -42,6 +42,22 @@ export function Icon({ name, title, className }: { name: string; title?: string;
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
+}
+
+const CONTROL_ICON: Record<string, string> = {
+  generic: 'module/control-generic',
+  door: 'module/control-door',
+  camera: 'module/control-camera',
+  turret: 'module/control-turret',
+  robot: 'module/control-robot',
+  ship: 'module/control-ship',
+};
+
+/** The icon for a node, taking control kind and skill into account. */
+export function iconFor(node: { type: NodeType; variant?: string | null; skill?: string | null }, skillIcon?: (id: string) => string | undefined): string {
+  if (node.type === 'control') return CONTROL_ICON[node.variant ?? 'generic'] ?? CONTROL_ICON.generic!;
+  if (node.type === 'skill' && node.skill) return skillIcon?.(node.skill) ?? NODE_ICON.skill;
+  return NODE_ICON[node.type];
 }
 
 export const iconNames = () => Object.keys(ICONS).sort();

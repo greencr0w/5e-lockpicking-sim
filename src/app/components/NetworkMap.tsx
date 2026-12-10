@@ -22,6 +22,12 @@ export interface MapItem {
   hackable?: boolean;
   /** Last event flash: success or failure. */
   flash?: 'success' | 'failure';
+  /** Icon key; defaults to the type's icon. */
+  icon?: string;
+  /** Short status tags shown under the name (e.g. "HOSTILE 3/5", "ERASED"). */
+  tags?: string[];
+  /** Colour cue, always paired with a tag or line style. */
+  tone?: 'danger' | 'warn' | 'dead' | 'countermeasure';
 }
 
 type FlowNode = Node<{ item: MapItem }, 'net'>;
@@ -35,13 +41,23 @@ function NetNodeView({ data, selected }: NodeProps<FlowNode>) {
     item.hiddenFromPlayers ? 'is-hidden' : '',
     item.hackable ? 'is-hackable' : '',
     item.flash ? `flash-${item.flash}` : '',
+    item.tone ? `tone-${item.tone}` : '',
     selected ? 'is-selected' : '',
   ].join(' ');
   return (
     <div className={cls}>
       {item.type !== 'entry' && <Handle type="target" position={Position.Top} />}
-      <Icon name={NODE_ICON[item.type]} className="net-node__icon" />
+      <Icon name={item.icon ?? NODE_ICON[item.type]} className="net-node__icon" />
       <div className="net-node__name">{item.name}</div>
+      {item.tags && item.tags.length > 0 && (
+        <div className="net-node__tags">
+          {item.tags.map((t) => (
+            <span key={t} className="tag">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="net-node__meta">
         <span>T{item.tier}</span>
         {item.dc !== undefined && <span>DC {item.dc}</span>}

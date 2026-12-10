@@ -79,3 +79,30 @@ describe.each(RULESETS.map((r) => [r.id, r] as const))('ruleset contract: %s', (
     for (const fn of Object.values(rs.messages)) expect(typeof fn).toBe('function');
   });
 });
+
+describe.each(RULESETS.map((r) => [r.id, r] as const))('ruleset contract (stage 2): %s', (_id, rs) => {
+  it('has a phrase for every core event and a label for every check', async () => {
+    const { PHRASE_KEYS, CHECK_KINDS } = await import('../src/engine');
+    for (const k of PHRASE_KEYS) expect(rs.phrases[k]?.length).toBeGreaterThan(0);
+    for (const k of CHECK_KINDS) expect(rs.checks[k]?.length).toBeGreaterThan(0);
+  });
+
+  it('gives threat stats, shockgrid dice and CP for every tier', () => {
+    for (const t of rs.tiers) {
+      const st = rs.threatStats(t.tier);
+      expect(st.integrity).toBeGreaterThan(0);
+      expect(st.damageDice).toBeGreaterThan(0);
+      expect(rs.shockgridDice(t.tier)).toBeGreaterThan(0);
+    }
+    expect(rs.maxCp(0, 2)).toBeGreaterThan(0);
+  });
+
+  it('string settings with options default to one of them', () => {
+    for (const s of rs.settings.filter((x) => x.options)) expect(s.options).toContain(s.default);
+  });
+
+  it('has unique situation modifier ids', () => {
+    const mods = rs.modifiers(createEncounter(rs));
+    expect(new Set(mods.map((m) => m.id)).size).toBe(mods.length);
+  });
+});

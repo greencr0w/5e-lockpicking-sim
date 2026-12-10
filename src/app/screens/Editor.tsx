@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { addNode, deleteNode, exportEncounter, getNode, moveNode, setParent, updateNode, validateGraph } from '../../engine';
+import { NODE_CATEGORY, addNode, deleteNode, exportEncounter, getNode, isCountermeasure, moveNode, setParent, updateNode, validateGraph } from '../../engine';
 import type { Encounter, NodeType, Ruleset } from '../../engine';
 import { EncounterSettings, NodeInspector } from '../components/Inspector';
 import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
 import { go } from '../hooks';
-import { Icon, NODE_ICON } from '../icons';
+import { Icon, NODE_ICON, iconFor } from '../icons';
+import { TYPE_LABEL } from '../labels';
 import { download, loadVersions, markExported, saveEncounter, slug } from '../storage';
 
 export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: Ruleset }) {
@@ -34,7 +35,14 @@ export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: 
         position: n.position,
         dc: n.type === 'entry' ? undefined : ruleset.nodeDc(n, { encounter }),
         open: !n.locked || n.type === 'entry',
-        hiddenFromPlayers: n.hidden,
+        hiddenFromPlayers: n.hidden || n.type === 'fake-shell',
+        icon: iconFor(n, (id) => ruleset.skills.find((s) => s.id === id)?.icon ?? ruleset.tools.find((t) => t.id === id)?.icon),
+        tone: isCountermeasure(n.type) ? ('countermeasure' as const) : undefined,
+        tags: [
+          ...(n.membersOnly ? ['MEMBERS'] : []),
+          ...(n.password ? ['PW'] : []),
+          ...(isCountermeasure(n.type) && !n.armed ? ['OFF'] : []),
+        ],
       })),
     [encounter, ruleset],
   );
@@ -54,11 +62,31 @@ export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: 
     <div className="screen screen--editor">
       <div className="toolbar">
         <span className="toolbar__label">Add to {node?.name ?? 'Entry'}:</span>
-        {addable.map((t) => (
+        {(['directory', 'data', 'firewall'] as const).map((t) => (
           <button key={t} className="btn" onClick={() => add(t)}>
-            <Icon name={NODE_ICON[t]} /> {t[0]!.toUpperCase() + t.slice(1)}
+            <Icon name={NODE_ICON[t]} /> {TYPE_LABEL[t]}
           </button>
         ))}
+        <select
+          aria-label="Add another node type"
+          value=""
+          onChange={(e) => {
+            if (e.target.value) add(e.target.value as NodeType);
+          }}
+        >
+          <option value="">More…</option>
+          {(['network', 'module', 'countermeasure', 'special'] as const).map((cat) => (
+            <optgroup key={cat} label={cat[0]!.toUpperCase() + cat.slice(1) + 's'}>
+              {addable
+                .filter((t) => NODE_CATEGORY[t] === cat)
+                .map((t) => (
+                  <option key={t} value={t}>
+                    {TYPE_LABEL[t] ?? t}
+                  </option>
+                ))}
+            </optgroup>
+          ))}
+        </select>
         <span className="spacer" />
         <label className="check">
           <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to grid

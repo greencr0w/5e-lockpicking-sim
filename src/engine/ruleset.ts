@@ -31,6 +31,8 @@ export interface SettingDef {
   type: 'number' | 'boolean' | 'string';
   default: SettingValue;
   help?: string;
+  /** For string settings: the allowed values. */
+  options?: string[];
 }
 
 /** Words the UI and log use, so each game system can sound like itself. */

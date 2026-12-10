@@ -6,18 +6,20 @@ An unofficial hacking simulator for **Esper Genesis** (5e sci-fi), built in the 
 
 This repository is a fork of [liam027/sfhs-public](https://github.com/liam027/sfhs-public). The 2020 code sample that was here has been replaced by a new build; the original files are still in the git history and in the original repository.
 
-## Status: stage 1 (playable slice)
+## Status: alpha (stages 1 and 2: full table mode)
 
-What works now, on one device:
+Everything runs on one device (with an optional second window for players). Press **Demo network** in the library for a ready-made network that uses every node type.
 
-- **Network editor.** Add Entry, Directory, Data and Firewall nodes; drag them around (with grid snap); link a node to its parent by dragging from the parent's bottom dot to the child's top dot; set tier, custom DC, locked, visible at start, concealed, and file text. Deleting a node moves its children to Entry.
-- **Running a session (GM view).** Sees everything. Hack for a player, open or lock a node, reveal or hide it, undo, and reset. The failure counter warns when it reaches the threshold.
-- **Player view.** Open it in a second window (a TV or a player's laptop on the same browser). It shows only what has been discovered, and lets the hacker attempt checks.
-- **Checks.** Intelligence (Computers) against the node's DC. The app rolls 1d20, or 2d20 with advantage or disadvantage, plus a bonus, or the player types their own total.
-- **Saving.** Everything saves in the browser as you go. The last 10 versions of each network are kept. Export one network or the whole library to a file, and import it again. The app reminds you to export.
-- **Look.** Black and phosphor green, amber for warnings, red for failures, a typing terminal log, optional scanlines; a "Reduce motion" switch turns off flicker and animation. States are shown by icon and line style as well as colour.
+- **Network editor.** All node types: Entry, Directory, Firewall, Root; Data, Control (door, camera, turret, robot, ship, generic), Security Daemon, Skill/tool checks; countermeasures (Alarm, Feedback, Shockgrid, Lockout, Purge Protocol, Trace, Fake Shell, Threat); specials (Reveal, Diagnose, Search). Drag to link parents, grid snap, passwords, concealed and members-only nodes, what each countermeasure guards and when it fires.
+- **Hacking.** Rolls 1d20 or 2d20 with advantage or disadvantage, or the player types their total. Situation modifiers (credentials, physical port, both proficiencies, Master Hacker, rushing, poor relay, Feedback) change the DC or the roll; advantage and disadvantage cancel out.
+- **Root access** from the Root node or by beating any tier 1+ node's DC by its root threshold (switchable). With root, modules and countermeasures open without checks and countermeasures stop firing.
+- **Countermeasures.** Silent alarms only the GM sees; sirens and drones. Feedback (disadvantage until cleansed). Shockgrid (saves and rolled damage). Lockout (bypass by hand). Purge Protocol (warning, one copy attempt, then every data file erased; GM can restore). Trace (counts down in rounds or real seconds; fight it, disconnect, or face the final effect). Fake Shell (a narrow success drops the hacker into a decoy; spotting it is DC +3).
+- **Threats.** Hostile attack programs with integrity and damage by tier. Attack, evade, process (heal CP) and help. Persona CP per hacker; 0 CP means a dive crash, which depends on the connection type (basic, shallow, deep). Optional deep-dive damage, and a "run threats at the table" switch.
+- **GM run screen.** Sees everything, including decoys and real file text. Next round, open or lock, reveal or hide, fire or switch off countermeasures, make threats hostile, lift lockouts, pause/stop timers, restore data, grant root, manage hackers (Int, proficiency, CP, reconnect), undo and reset.
+- **Player view.** Built only from the filtered player view: no passwords, hidden nodes, decoy status or GM-only log lines.
+- **Saving.** Autosave, last 10 versions, export/import with validation, backup reminder.
 
-Coming next (see the build plan): root access and root by overkill, Security Daemon, Control, Threat nodes with CP, all countermeasures including Fake Shell, Purge Protocol and Trace, specials, skill nodes, situation modifiers (stage 2); accounts, room codes and live spectators (stage 3).
+Coming next: accounts, room codes and live spectators (stage 3); templates, tutorial, sound and offline install (stage 4).
 
 ## Esper Genesis rules used
 
@@ -35,7 +37,7 @@ Coming next (see the build plan): root access and root by overkill, Security Dae
 | 9 | Crucible-linked AI | 25 | 35 |
 | 10 | Orbital station core | 25 | 35 |
 
-A Firewall's DC is its tier DC + 2 (a per-network setting). A custom DC is used exactly as entered. Meeting the DC is a success.
+A Firewall's DC is its tier DC + 2 and a Root node's is the root DC. While a Security Daemon is active every other DC is +2. A custom DC replaces the tier DC (the Security Daemon bonus still applies). Meeting the DC is a success. Every number is a per-network setting in the editor; the homebrew rules follow the build plan.
 
 ## How the code is laid out
 

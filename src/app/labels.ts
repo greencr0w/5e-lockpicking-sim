@@ -1,0 +1,22 @@
+/** Display names for node types. */
+export const TYPE_LABEL: Record<string, string> = {
+  entry: 'Entry',
+  directory: 'Directory',
+  data: 'Data',
+  firewall: 'Firewall',
+  root: 'Root',
+  control: 'Control',
+  security: 'Security Daemon',
+  threat: 'Threat',
+  skill: 'Skill check',
+  alarm: 'Alarm',
+  feedback: 'Feedback',
+  shockgrid: 'Shockgrid',
+  lockout: 'Lockout',
+  wipe: 'Purge Protocol',
+  'fake-shell': 'Fake Shell',
+  trace: 'Trace',
+  reveal: 'Reveal',
+  diagnose: 'Diagnose',
+  search: 'Search',
+};

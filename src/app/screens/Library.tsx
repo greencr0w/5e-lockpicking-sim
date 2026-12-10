@@ -3,6 +3,7 @@ import { createEncounter, exportLibrary } from '../../engine';
 import type { Encounter } from '../../engine';
 import { RULESETS, findRuleset } from '../../rulesets';
 import { go } from '../hooks';
+import { demoEncounter } from '../sample';
 import { deleteEncounter, download, importEncounters, lastExport, markExported, saveEncounter } from '../storage';
 
 const REMIND_AFTER_DAYS = 7;
@@ -56,6 +57,16 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
           </label>
           <button className="btn btn--primary" onClick={create}>
             New network
+          </button>
+          <button
+            className="btn"
+            onClick={() => {
+              const enc = demoEncounter(findRuleset(rulesetId)!);
+              saveEncounter(enc);
+              go(`edit/${enc.id}`);
+            }}
+          >
+            Demo network
           </button>
           <button className="btn" onClick={() => file.current?.click()}>
             Import
