@@ -1,0 +1,148 @@
+import { ENCOUNTER_FORMAT_VERSION, validateGraph } from './encounter';
+import { NODE_TYPES } from './types';
+import type { Encounter, NetNode, NodeType } from './types';
+
+export const EXPORT_KIND_ENCOUNTER = 'eghs-encounter';
+export const EXPORT_KIND_LIBRARY = 'eghs-library';
+
+export interface EncounterFile {
+  kind: typeof EXPORT_KIND_ENCOUNTER;
+  formatVersion: number;
+  exportedAt: string;
+  app: string;
+  encounter: Encounter;
+}
+
+export interface LibraryFile {
+  kind: typeof EXPORT_KIND_LIBRARY;
+  formatVersion: number;
+  exportedAt: string;
+  app: string;
+  encounters: Encounter[];
+}
+
+export const APP_ID = 'eg-hacking-sim';
+
+export function exportEncounter(enc: Encounter, now = new Date()): string {
+  const file: EncounterFile = {
+    kind: EXPORT_KIND_ENCOUNTER,
+    formatVersion: ENCOUNTER_FORMAT_VERSION,
+    exportedAt: now.toISOString(),
+    app: APP_ID,
+    encounter: enc,
+  };
+  return JSON.stringify(file, null, 2);
+}
+
+export function exportLibrary(encs: Encounter[], now = new Date()): string {
+  const file: LibraryFile = {
+    kind: EXPORT_KIND_LIBRARY,
+    formatVersion: ENCOUNTER_FORMAT_VERSION,
+    exportedAt: now.toISOString(),
+    app: APP_ID,
+    encounters: encs,
+  };
+  return JSON.stringify(file, null, 2);
+}
+
+export class ImportError extends Error {}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown, field: string): string => {
+  if (typeof v !== 'string') throw new ImportError(`${field} should be text`);
+  return v;
+};
+const num = (v: unknown, field: string): number => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new ImportError(`${field} should be a number`);
+  return v;
+};
+const bool = (v: unknown, field: string, fallback: boolean): boolean => {
+  if (v === undefined) return fallback;
+  if (typeof v !== 'boolean') throw new ImportError(`${field} should be true or false`);
+  return v;
+};
+
+function readNode(raw: unknown, i: number): NetNode {
+  if (!isObj(raw)) throw new ImportError(`Node ${i + 1} is not an object`);
+  const at = `Node ${i + 1}`;
+  const type = str(raw.type, `${at} type`);
+  if (!(NODE_TYPES as readonly string[]).includes(type)) throw new ImportError(`${at} has unknown type "${type}"`);
+  const pos = isObj(raw.position) ? raw.position : { x: 0, y: 0 };
+  return {
+    id: str(raw.id, `${at} id`),
+    type: type as NodeType,
+    name: typeof raw.name === 'string' ? raw.name : type,
+    tier: num(raw.tier ?? 0, `${at} tier`),
+    customDc: raw.customDc == null ? null : num(raw.customDc, `${at} customDc`),
+    skill: raw.skill == null ? null : str(raw.skill, `${at} skill`),
+    content: typeof raw.content === 'string' ? raw.content : '',
+    password: raw.password == null ? null : str(raw.password, `${at} password`),
+    locked: bool(raw.locked, `${at} locked`, type !== 'entry'),
+    visibleAtStart: bool(raw.visibleAtStart, `${at} visibleAtStart`, type === 'entry'),
+    hidden: bool(raw.hidden, `${at} hidden`, false),
+    armed: bool(raw.armed, `${at} armed`, false),
+    guards: Array.isArray(raw.guards) ? raw.guards.map((g, j) => str(g, `${at} guard ${j + 1}`)) : [],
+    position: { x: num(pos.x ?? 0, `${at} x`), y: num(pos.y ?? 0, `${at} y`) },
+    parentId: raw.parentId == null ? null : str(raw.parentId, `${at} parentId`),
+  };
+}
+
+/** Upgrades an older encounter object to the current format. Add a step per version. */
+export function migrateEncounter(raw: Record<string, unknown>): Record<string, unknown> {
+  const v = typeof raw.formatVersion === 'number' ? raw.formatVersion : 1;
+  if (v > ENCOUNTER_FORMAT_VERSION) {
+    throw new ImportError(`This file is from a newer version of the app (format ${v}). Update the app to open it.`);
+  }
+  const out = { ...raw };
+  // v1 is the first format; future migrations go here, e.g. if (v < 2) { ... }
+  out.formatVersion = ENCOUNTER_FORMAT_VERSION;
+  return out;
+}
+
+export function readEncounter(raw: unknown): Encounter {
+  if (!isObj(raw)) throw new ImportError('Encounter is not an object');
+  const m = migrateEncounter(raw);
+  if (!Array.isArray(m.nodes)) throw new ImportError('Encounter has no node list');
+  if (!isObj(m.ruleset)) throw new ImportError('Encounter has no ruleset');
+  const now = new Date().toISOString();
+  const settings: Encounter['settings'] = {};
+  if (isObj(m.settings)) {
+    for (const [k, v] of Object.entries(m.settings)) {
+      if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') settings[k] = v;
+    }
+  }
+  const enc: Encounter = {
+    formatVersion: ENCOUNTER_FORMAT_VERSION,
+    id: str(m.id, 'Encounter id'),
+    name: typeof m.name === 'string' ? m.name : 'Imported network',
+    ruleset: { id: str(m.ruleset.id, 'Ruleset id'), version: num(m.ruleset.version, 'Ruleset version') },
+    nodes: m.nodes.map(readNode),
+    settings,
+    failureThreshold: num(m.failureThreshold ?? 3, 'Failure threshold'),
+    showDcsToPlayers: bool(m.showDcsToPlayers, 'showDcsToPlayers', false),
+    createdAt: typeof m.createdAt === 'string' ? m.createdAt : now,
+    updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : now,
+  };
+  const problems = validateGraph(enc);
+  if (problems.length) throw new ImportError(`"${enc.name}" is not a valid network: ${problems.join('; ')}`);
+  return enc;
+}
+
+/** Parses an exported file (single encounter or library). Throws ImportError with a readable message. */
+export function importFile(text: string): Encounter[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ImportError('The file is not valid JSON');
+  }
+  if (!isObj(data)) throw new ImportError('The file is not an encounter export');
+  if (data.kind === EXPORT_KIND_ENCOUNTER) return [readEncounter(data.encounter)];
+  if (data.kind === EXPORT_KIND_LIBRARY) {
+    if (!Array.isArray(data.encounters)) throw new ImportError('The library file has no encounters');
+    return data.encounters.map(readEncounter);
+  }
+  // A bare encounter object is accepted too.
+  if (Array.isArray(data.nodes)) return [readEncounter(data)];
+  throw new ImportError('The file is not an encounter export');
+}

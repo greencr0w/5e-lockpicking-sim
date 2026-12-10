@@ -1,0 +1,185 @@
+import type { Ruleset } from './ruleset';
+import type { Encounter, NetNode, NodeType, Position } from './types';
+
+export const ENCOUNTER_FORMAT_VERSION = 1;
+
+export function newId(prefix = 'n'): string {
+  const raw =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2) + Date.now().toString(36);
+  return `${prefix}_${raw.replace(/-/g, '').slice(0, 12)}`;
+}
+
+const DEFAULT_NAMES: Partial<Record<NodeType, string>> = {
+  entry: 'Entry',
+  directory: 'Directory',
+  data: 'Data file',
+  firewall: 'Firewall',
+};
+
+export function makeNode(type: NodeType, partial: Partial<NetNode> = {}): NetNode {
+  return {
+    id: newId('n'),
+    type,
+    name: DEFAULT_NAMES[type] ?? type,
+    tier: 0,
+    customDc: null,
+    skill: null,
+    content: '',
+    password: null,
+    locked: type !== 'entry',
+    visibleAtStart: type === 'entry',
+    hidden: false,
+    armed: false,
+    guards: [],
+    position: { x: 0, y: 0 },
+    parentId: null,
+    ...partial,
+  };
+}
+
+/** A new encounter with a single Entry node. */
+export function createEncounter(ruleset: Ruleset, name = 'New network', now = new Date()): Encounter {
+  const entry = makeNode('entry', { name: 'Entry', position: { x: 0, y: 0 } });
+  const ts = now.toISOString();
+  return {
+    formatVersion: ENCOUNTER_FORMAT_VERSION,
+    id: newId('enc'),
+    name,
+    ruleset: { id: ruleset.id, version: ruleset.version },
+    nodes: [entry],
+    settings: {},
+    failureThreshold: ruleset.defaultFailureThreshold,
+    showDcsToPlayers: false,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+export function getNode(enc: Encounter, id: string): NetNode | undefined {
+  return enc.nodes.find((n) => n.id === id);
+}
+
+export function entryNode(enc: Encounter): NetNode {
+  const e = enc.nodes.find((n) => n.type === 'entry');
+  if (!e) throw new Error('Encounter has no entry node');
+  return e;
+}
+
+export function childrenOf(enc: Encounter, id: string): NetNode[] {
+  return enc.nodes.filter((n) => n.parentId === id);
+}
+
+/** True if `ancestorId` is `id` or one of its ancestors. */
+export function isAncestor(enc: Encounter, ancestorId: string, id: string): boolean {
+  let cur: string | null = id;
+  const seen = new Set<string>();
+  while (cur) {
+    if (cur === ancestorId) return true;
+    if (seen.has(cur)) return false;
+    seen.add(cur);
+    cur = getNode(enc, cur)?.parentId ?? null;
+  }
+  return false;
+}
+
+function touch(enc: Encounter, nodes: NetNode[]): Encounter {
+  return { ...enc, nodes, updatedAt: new Date().toISOString() };
+}
+
+/** Adds a node. Without a parent it hangs off Entry. */
+export function addNode(enc: Encounter, type: NodeType, partial: Partial<NetNode> = {}): { encounter: Encounter; node: NetNode } {
+  if (type === 'entry' && enc.nodes.some((n) => n.type === 'entry')) {
+    throw new Error('An encounter can only have one entry node');
+  }
+  const parentId = partial.parentId ?? (type === 'entry' ? null : entryNode(enc).id);
+  const parent = parentId ? getNode(enc, parentId) : undefined;
+  const position: Position = partial.position ?? {
+    x: (parent?.position.x ?? 0) + 40 * childrenOf(enc, parentId ?? '').length,
+    y: (parent?.position.y ?? 0) + 140,
+  };
+  const node = makeNode(type, { tier: parent?.tier ?? 0, ...partial, parentId, position });
+  return { encounter: touch(enc, [...enc.nodes, node]), node };
+}
+
+export type NodePatch = Partial<Omit<NetNode, 'id' | 'parentId'>>;
+
+export function updateNode(enc: Encounter, id: string, patch: NodePatch): Encounter {
+  if (!getNode(enc, id)) throw new Error(`No node ${id}`);
+  if (patch.type === 'entry' && getNode(enc, id)?.type !== 'entry') {
+    throw new Error('Cannot turn a node into a second entry');
+  }
+  if (patch.tier !== undefined && (!Number.isInteger(patch.tier) || patch.tier < 0 || patch.tier > 10)) {
+    throw new Error('Tier must be a whole number from 0 to 10');
+  }
+  return touch(
+    enc,
+    enc.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+  );
+}
+
+/** Sets a node's single parent. Refuses loops and re-parenting Entry. */
+export function setParent(enc: Encounter, id: string, parentId: string): Encounter {
+  const node = getNode(enc, id);
+  if (!node) throw new Error(`No node ${id}`);
+  if (node.type === 'entry') throw new Error('Entry has no parent');
+  if (!getNode(enc, parentId)) throw new Error(`No node ${parentId}`);
+  if (isAncestor(enc, id, parentId)) throw new Error('That link would make a loop');
+  return touch(
+    enc,
+    enc.nodes.map((n) => (n.id === id ? { ...n, parentId } : n)),
+  );
+}
+
+/** Deletes a node. Its children move to Entry. Entry cannot be deleted. */
+export function deleteNode(enc: Encounter, id: string): Encounter {
+  const node = getNode(enc, id);
+  if (!node) return enc;
+  if (node.type === 'entry') throw new Error('Entry cannot be deleted');
+  const entryId = entryNode(enc).id;
+  return touch(
+    enc,
+    enc.nodes
+      .filter((n) => n.id !== id)
+      .map((n) => ({
+        ...n,
+        parentId: n.parentId === id ? entryId : n.parentId,
+        guards: n.guards.filter((g) => g !== id),
+      })),
+  );
+}
+
+export function moveNode(enc: Encounter, id: string, position: Position): Encounter {
+  return {
+    ...enc,
+    nodes: enc.nodes.map((n) => (n.id === id ? { ...n, position } : n)),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** Problems that make an encounter unplayable. Empty means valid. */
+export function validateGraph(enc: Encounter, ruleset?: Ruleset): string[] {
+  const problems: string[] = [];
+  const ids = new Set<string>();
+  for (const n of enc.nodes) {
+    if (ids.has(n.id)) problems.push(`Duplicate node id ${n.id}`);
+    ids.add(n.id);
+  }
+  const entries = enc.nodes.filter((n) => n.type === 'entry');
+  if (entries.length !== 1) problems.push(`Needs exactly one entry node (found ${entries.length})`);
+  for (const n of enc.nodes) {
+    if (n.type === 'entry') {
+      if (n.parentId !== null) problems.push(`Entry "${n.name}" must not have a parent`);
+      continue;
+    }
+    if (n.parentId === null) problems.push(`"${n.name}" has no parent`);
+    else if (!ids.has(n.parentId)) problems.push(`"${n.name}" has a missing parent`);
+    else if (entries[0] && !isAncestor(enc, entries[0].id, n.id)) problems.push(`"${n.name}" is not connected to Entry`);
+    if (!Number.isInteger(n.tier) || n.tier < 0 || n.tier > 10) problems.push(`"${n.name}" has tier ${n.tier}; use 0 to 10`);
+    if (ruleset && !ruleset.nodeTypes.includes(n.type)) {
+      problems.push(`"${n.name}" is a ${n.type} node, which ${ruleset.name} does not support yet`);
+    }
+  }
+  return problems;
+}
