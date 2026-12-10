@@ -79,5 +79,5 @@ Sources: [SRD 5.1 Traps](https://dnd-srd-sphinx.readthedocs.io/en/latest/traps.h
 
 ## Open questions
 
-- Breakable picks, or plain 5e retries with only traps and timers as pressure?
+- ~~Breakable picks, or plain 5e retries?~~ Decided 2026-12-10: a GM setting, off by default (plain 5e retries). When on, failing by 5 or more breaks a pick. Built in phase 4.
 - Esper Genesis lock variant (Infiltration Tools) wanted too?
