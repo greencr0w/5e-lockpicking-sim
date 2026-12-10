@@ -140,7 +140,7 @@ function MapInner({ items, selectedId, onSelect, editable = false, onMove, onLin
       minZoom={0.2}
       proOptions={{ hideAttribution: false }}
     >
-      <Background gap={20} size={1} color="#0f3d1f" />
+      <Background gap={20} size={1} color="#2a2119" />
       <Controls showInteractive={false} />
     </ReactFlow>
   );

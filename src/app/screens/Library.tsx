@@ -34,7 +34,7 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
   return (
     <div className="screen screen--library">
       <div className="library">
-        <h1 className="glow">Networks</h1>
+        <h1 className="glow">Locks</h1>
         {(stale || neverExported) && (
           <div className="banner banner--warn">
             {neverExported ? 'You have not exported a backup yet.' : `Your last backup is older than your latest changes (${new Date(last!).toLocaleDateString()}).`}{' '}

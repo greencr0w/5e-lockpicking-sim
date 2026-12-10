@@ -57,7 +57,7 @@ export function App() {
       <header className="topbar">
         {isPlayerWindow ? (
           <span className="brand">
-            {APP_NAME} <small>{ruleset?.terminology.relay ?? ''} link</small>
+            {APP_NAME} <small>player view</small>
           </span>
         ) : (
           <a className="brand" href="#/" onClick={() => go('')}>
@@ -66,7 +66,7 @@ export function App() {
         )}
         <span className="spacer" />
         <label className="check">
-          <input type="checkbox" checked={prefs.scanlines} onChange={(e) => setPref({ scanlines: e.target.checked })} /> Scanlines
+          <input type="checkbox" checked={prefs.scanlines} onChange={(e) => setPref({ scanlines: e.target.checked })} /> Candlelight
         </label>
         <label className="check">
           <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => setPref({ reduceMotion: e.target.checked })} /> Reduce motion
