@@ -1,4 +1,5 @@
 import type { Ruleset } from './ruleset';
+import { isCountermeasure } from './types';
 import type { Encounter, NetNode, NodeType, Position } from './types';
 
 export const ENCOUNTER_FORMAT_VERSION = 1;
@@ -11,11 +12,32 @@ export function newId(prefix = 'n'): string {
   return `${prefix}_${raw.replace(/-/g, '').slice(0, 12)}`;
 }
 
-const DEFAULT_NAMES: Partial<Record<NodeType, string>> = {
+export const DEFAULT_NAMES: Record<NodeType, string> = {
   entry: 'Entry',
   directory: 'Directory',
   data: 'Data file',
   firewall: 'Firewall',
+  root: 'Root',
+  control: 'Control',
+  security: 'Security Daemon',
+  threat: 'Threat',
+  skill: 'Skill lock',
+  alarm: 'Alarm',
+  feedback: 'Feedback',
+  shockgrid: 'Shockgrid',
+  lockout: 'Lockout',
+  wipe: 'Purge Protocol',
+  'fake-shell': 'Fake Shell',
+  reveal: 'Reveal',
+  diagnose: 'Diagnose',
+  trace: 'Trace',
+  search: 'Search',
+};
+
+const DEFAULT_VARIANT: Partial<Record<NodeType, string>> = {
+  control: 'generic',
+  alarm: 'siren',
+  trace: 'located',
 };
 
 export function makeNode(type: NodeType, partial: Partial<NetNode> = {}): NetNode {
@@ -30,9 +52,13 @@ export function makeNode(type: NodeType, partial: Partial<NetNode> = {}): NetNod
     password: null,
     locked: type !== 'entry',
     visibleAtStart: type === 'entry',
-    hidden: false,
-    armed: false,
+    // Countermeasures start concealed, as in the original simulator.
+    hidden: isCountermeasure(type),
+    armed: isCountermeasure(type),
     guards: [],
+    trigger: null,
+    variant: DEFAULT_VARIANT[type] ?? null,
+    membersOnly: false,
     position: { x: 0, y: 0 },
     parentId: null,
     ...partial,
@@ -192,6 +218,7 @@ export function validateGraph(enc: Encounter, ruleset?: Ruleset): string[] {
     else if (!ids.has(n.parentId)) problems.push(`"${n.name}" has a missing parent`);
     else if (entries[0] && !isAncestor(enc, entries[0].id, n.id)) problems.push(`"${n.name}" is not connected to Entry`);
     if (!Number.isInteger(n.tier) || n.tier < 0 || n.tier > 10) problems.push(`"${n.name}" has tier ${n.tier}; use 0 to 10`);
+    for (const g of n.guards) if (!ids.has(g)) problems.push(`"${n.name}" guards a missing node`);
     if (ruleset && !ruleset.nodeTypes.includes(n.type)) {
       problems.push(`"${n.name}" is a ${n.type} node, which ${ruleset.name} does not support yet`);
     }

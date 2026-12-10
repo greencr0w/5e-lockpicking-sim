@@ -1,6 +1,6 @@
 import { ENCOUNTER_FORMAT_VERSION, validateGraph } from './encounter';
-import { NODE_TYPES } from './types';
-import type { Encounter, NetNode, NodeType } from './types';
+import { NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
+import type { Encounter, NetNode, NodeType, TrapTrigger } from './types';
 
 export const EXPORT_KIND_ENCOUNTER = 'eghs-encounter';
 export const EXPORT_KIND_LIBRARY = 'eghs-library';
@@ -62,6 +62,12 @@ const bool = (v: unknown, field: string, fallback: boolean): boolean => {
   return v;
 };
 
+function readTrigger(v: unknown, at: string): TrapTrigger | null {
+  if (v == null) return null;
+  if (typeof v !== 'string' || !(TRAP_TRIGGERS as string[]).includes(v)) throw new ImportError(`${at} has an unknown trigger`);
+  return v as TrapTrigger;
+}
+
 function readNode(raw: unknown, i: number): NetNode {
   if (!isObj(raw)) throw new ImportError(`Node ${i + 1} is not an object`);
   const at = `Node ${i + 1}`;
@@ -80,8 +86,11 @@ function readNode(raw: unknown, i: number): NetNode {
     locked: bool(raw.locked, `${at} locked`, type !== 'entry'),
     visibleAtStart: bool(raw.visibleAtStart, `${at} visibleAtStart`, type === 'entry'),
     hidden: bool(raw.hidden, `${at} hidden`, false),
-    armed: bool(raw.armed, `${at} armed`, false),
+    armed: bool(raw.armed, `${at} armed`, isCountermeasure(type as NodeType)),
     guards: Array.isArray(raw.guards) ? raw.guards.map((g, j) => str(g, `${at} guard ${j + 1}`)) : [],
+    trigger: readTrigger(raw.trigger, at),
+    variant: raw.variant == null ? null : str(raw.variant, `${at} variant`),
+    membersOnly: bool(raw.membersOnly, `${at} membersOnly`, false),
     position: { x: num(pos.x ?? 0, `${at} x`), y: num(pos.y ?? 0, `${at} y`) },
     parentId: raw.parentId == null ? null : str(raw.parentId, `${at} parentId`),
   };

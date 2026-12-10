@@ -1,67 +1,179 @@
-import { nodeState, pathOpen } from './session';
+import { getNode } from './encounter';
+import { attemptBlock, canRootOpen, canSearch, daemonActive, guardedIds, nodeState } from './session';
 import type { Ruleset } from './ruleset';
-import type { Encounter, LogEntry, NodeType, Position, Session } from './types';
+import { isCountermeasure } from './types';
+import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Position, Session, ThreatState, TrapTrigger } from './types';
 
-/** What a player may know about one node. Built only from discovered nodes. */
-export interface PublicNode {
+/** GM-only facts about a node. Never present in a player's view. */
+export interface GmNodeInfo {
+  discovered: boolean;
+  /** Name of the Fake Shell feeding a decoy, if the hacker is in one. */
+  decoyOf: string | null;
+  armed: boolean;
+  disarmed: boolean;
+  fired: boolean;
+  hidden: boolean;
+  membersOnly: boolean;
+  password: string | null;
+  trigger: TrapTrigger | null;
+  guards: string[];
+  /** The real content (the player may be seeing decoy text). */
+  content: string;
+}
+
+/** One node as a viewer may see it. */
+export interface ViewNode {
   id: string;
   type: NodeType;
   name: string;
   tier: number;
-  /** Only when the encounter shows DCs to players. */
+  variant: string | null;
+  /** Only when DCs are visible to this viewer. */
   dc?: number;
-  /** Only once the node is unlocked. */
+  /** Only once open (or decoy text inside a Fake Shell). */
   content?: string;
   unlocked: boolean;
-  /** Parent, only if the parent is also discovered. */
+  /** Parent, only if the parent is also visible. */
   parentId: string | null;
   position: Position;
   /** True if the hacker could attempt it now. */
   hackable: boolean;
+  /** Root access can open it without a check. */
+  rootOpenable: boolean;
+  erased: boolean;
+  destroyed: boolean;
+  threat?: ThreatState;
+  gm?: GmNodeInfo;
 }
 
-export interface PlayerView {
+export interface ViewCountdown extends Countdown {
+  nodeName: string;
+  dc?: number;
+}
+
+export interface View {
+  gm: boolean;
   encounterName: string;
   rulesetId: string;
-  nodes: PublicNode[];
+  nodes: ViewNode[];
   log: LogEntry[];
   failures: number;
   failureThreshold: number;
   showDcs: boolean;
+  root: boolean;
+  rank: 'visitor' | 'member';
+  daemonActive: boolean;
+  lockout: { nodeName: string; dc?: number } | null;
+  trace: ViewCountdown | null;
+  purge: (ViewCountdown & { copyUsed: boolean }) | null;
+  copied: { id: string; name: string; content: string }[];
+  round: number;
+  connection: ConnectionType;
+  hackers: HackerState[];
+  canSearch: boolean;
+  timeMode: 'rounds' | 'seconds';
 }
 
+/** Kept for stage 1 callers. */
+export type PlayerView = View;
+export type PublicNode = ViewNode;
+
+const DECOY_TEXT = '[file index loaded]';
+
 /**
- * The player's copy of the game. Passwords, undiscovered nodes, hidden DCs,
- * locked content and GM-only log entries never appear here. In online play
- * (stage 3) the server sends only this object to players.
+ * Builds what one viewer may see. With gm=false this is the player's copy:
+ * passwords, undiscovered nodes, hidden DCs, locked or erased content, decoy
+ * status and GM-only log lines never appear in it. In online play (stage 3)
+ * the server sends players only this object.
  */
-export function playerView(enc: Encounter, session: Session, ruleset: Ruleset): PlayerView {
-  const discovered = new Set(enc.nodes.filter((n) => nodeState(session, n.id).discovered).map((n) => n.id));
-  const nodes: PublicNode[] = enc.nodes
-    .filter((n) => discovered.has(n.id))
+export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, opts: { gm?: boolean } = {}): View {
+  const gm = !!opts.gm;
+  const showDcs = gm || enc.showDcsToPlayers || session.showAllDcs;
+  const visible = new Set(enc.nodes.filter((n) => gm || nodeState(session, n.id).discovered).map((n) => n.id));
+  const ctx = { encounter: enc, session };
+
+  const nodes: ViewNode[] = enc.nodes
+    .filter((n) => visible.has(n.id))
     .map((n) => {
-      const st = nodeState(session, n.id);
-      const pub: PublicNode = {
+      const ns = nodeState(session, n.id);
+      const v: ViewNode = {
         id: n.id,
         type: n.type,
         name: n.name,
         tier: n.tier,
-        unlocked: st.unlocked,
-        parentId: n.parentId && discovered.has(n.parentId) ? n.parentId : null,
+        variant: n.type === 'alarm' && !gm ? null : n.variant,
+        unlocked: ns.unlocked,
+        parentId: n.parentId && visible.has(n.parentId) ? n.parentId : null,
         position: { ...n.position },
-        hackable: !st.unlocked && pathOpen(enc, session, n.id),
+        hackable: ns.discovered && attemptBlock(enc, session, n.id) === null,
+        rootOpenable: ns.discovered && canRootOpen(enc, session, n.id),
+        erased: !!ns.erased,
+        destroyed: !!ns.destroyed,
       };
-      if (enc.showDcsToPlayers) pub.dc = ruleset.nodeDc(n, { encounter: enc, session });
-      if (st.unlocked && n.content) pub.content = n.content;
-      return pub;
+      if (showDcs && n.type !== 'entry') v.dc = ruleset.nodeDc(n, ctx);
+      if (ns.unlocked && !ns.erased) {
+        if (ns.decoy) v.content = getNode(enc, ns.decoy)?.content || DECOY_TEXT;
+        else if (n.content) v.content = n.content;
+      }
+      if (n.type === 'threat' && session.threats[n.id]) v.threat = { ...session.threats[n.id]! };
+      if (gm) {
+        v.gm = {
+          discovered: ns.discovered,
+          decoyOf: ns.decoy ? (getNode(enc, ns.decoy)?.name ?? null) : null,
+          armed: n.armed,
+          disarmed: !!ns.disarmed,
+          fired: !!ns.fired,
+          hidden: n.hidden,
+          membersOnly: n.membersOnly,
+          password: n.password,
+          trigger: isCountermeasure(n.type) ? (n.trigger ?? ruleset.defaultTrigger[n.type] ?? 'fail') : null,
+          guards: isCountermeasure(n.type) ? guardedIds(enc, n) : [],
+          content: n.content,
+        };
+        if (!ns.discovered) v.hackable = false;
+      }
+      return v;
     });
+
+  const countdown = (c: Countdown | null): ViewCountdown | null => {
+    if (!c) return null;
+    const node = getNode(enc, c.nodeId);
+    const out: ViewCountdown = { ...c, nodeName: node?.name ?? '?' };
+    if (showDcs && node) out.dc = ruleset.nodeDc(node, ctx);
+    return out;
+  };
+  const lockNode = session.lockout ? getNode(enc, session.lockout.nodeId) : undefined;
+  const timeSetting = enc.settings.timeMode ?? ruleset.settings.find((s) => s.key === 'timeMode')?.default;
+
   return {
+    gm,
     encounterName: enc.name,
     rulesetId: enc.ruleset.id,
     nodes,
-    log: session.log.filter((l) => !l.gmOnly).map((l) => ({ ...l })),
+    log: session.log.filter((l) => gm || !l.gmOnly).map((l) => ({ ...l })),
     failures: session.failures,
     failureThreshold: enc.failureThreshold,
-    showDcs: enc.showDcsToPlayers,
+    showDcs,
+    root: session.root,
+    rank: session.rank,
+    daemonActive: daemonActive(enc, session),
+    lockout: lockNode ? { nodeName: lockNode.name, ...(showDcs ? { dc: ruleset.nodeDc(lockNode, ctx) } : {}) } : null,
+    trace: countdown(session.trace),
+    purge: session.purge ? { ...countdown(session.purge)!, copyUsed: session.purge.copyUsed } : null,
+    copied: session.copied.map((id) => {
+      const n = getNode(enc, id);
+      return { id, name: n?.name ?? '?', content: n?.content ?? '' };
+    }),
+    round: session.round,
+    connection: session.connection,
+    hackers: Object.values(session.hackers).map((h) => ({ ...h })),
+    canSearch: canSearch(enc, session),
+    timeMode: timeSetting === 'seconds' ? 'seconds' : 'rounds',
   };
 }
+
+/** The player's copy of the game. */
+export function playerView(enc: Encounter, session: Session, ruleset: Ruleset): View {
+  return buildView(enc, session, ruleset, { gm: false });
+}
+

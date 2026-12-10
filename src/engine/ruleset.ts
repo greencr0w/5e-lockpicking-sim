@@ -1,4 +1,4 @@
-import type { CheckInput, Encounter, NetNode, NodeType, Session, SettingValue } from './types';
+import type { CheckInput, ConnectionType, Encounter, NetNode, NodeType, RollMode, Session, SettingValue, TrapTrigger } from './types';
 
 export interface TierDef {
   tier: number;
@@ -56,6 +56,97 @@ export interface DcContext {
   session?: Session;
 }
 
+/** A condition the hacker or GM ticks before rolling. */
+export interface SituationModifier {
+  id: string;
+  label: string;
+  /** Added to the DC. */
+  dc: number;
+  mode: Exclude<RollMode, 'normal'> | null;
+  help?: string;
+}
+
+/** The kinds of check the core asks for. The ruleset names the ability and skill for each. */
+export const CHECK_KINDS = [
+  'hack',
+  'spotDecoy',
+  'traceEvade',
+  'threatAttack',
+  'threatEvade',
+  'threatProcess',
+  'lockoutBypass',
+  'cleanse',
+  'purgeCopy',
+] as const;
+export type CheckKind = (typeof CHECK_KINDS)[number];
+
+/** Log phrases for core events beyond the basics. Templates use {name} style placeholders. */
+export const PHRASE_KEYS = [
+  'rootAccess',
+  'rootOverkill',
+  'rootOpen',
+  'memberRank',
+  'passwordOk',
+  'passwordBad',
+  'disarmed',
+  'alarmSilent',
+  'alarmSiren',
+  'alarmDrone',
+  'feedback',
+  'feedbackCleansed',
+  'feedbackStill',
+  'shockgrid',
+  'lockout',
+  'lockoutBypassed',
+  'lockoutHeld',
+  'lockoutCleared',
+  'purgeWarning',
+  'purgeCopy',
+  'purgeCopyFail',
+  'purgeExecuted',
+  'purgeCancelled',
+  'dataRestored',
+  'traceStart',
+  'traceGain',
+  'traceSlip',
+  'traceHold',
+  'traceTick',
+  'traceStopped',
+  'traceLocated',
+  'traceLockout',
+  'disconnect',
+  'fakeShellGm',
+  'decoySpotted',
+  'decoyMissed',
+  'threatHostile',
+  'threatHit',
+  'threatMiss',
+  'threatDeleted',
+  'threatEvaded',
+  'threatProcess',
+  'threatHelp',
+  'cpZero',
+  'diveCrashBasic',
+  'diveCrashShallow',
+  'diveCrashDeep',
+  'deepDiveDamage',
+  'reconnect',
+  'controlUsed',
+  'reveal',
+  'diagnose',
+  'searchFound',
+  'searchNothing',
+  'newRound',
+  'triggeredByGm',
+] as const;
+export type PhraseKey = (typeof PHRASE_KEYS)[number];
+
+export interface ThreatStats {
+  integrity: number;
+  dc: number;
+  damageDice: number;
+}
+
 /** Wording for each core event, so the log reads in the ruleset's own voice. */
 export interface RulesetMessages {
   sessionStart(encounter: Encounter): string;
@@ -102,6 +193,30 @@ export interface Ruleset {
   totalFromDice(dice: number[], bonus: number, mode: 'normal' | 'advantage' | 'disadvantage'): number;
   /** How many d20 to roll for a mode. */
   diceForMode(mode: 'normal' | 'advantage' | 'disadvantage'): number;
+
+  /** Ability (skill) text for each kind of check. */
+  checks: Record<CheckKind, string>;
+  phrases: Record<PhraseKey, string>;
+  /** Situation modifiers for this encounter (their numbers can depend on settings). */
+  modifiers(encounter: Encounter): SituationModifier[];
+  /** Default trigger for each countermeasure type. */
+  defaultTrigger: Partial<Record<NodeType, TrapTrigger>>;
+  /** The base DC for a node's tier, before bonuses. */
+  tierDc(tier: number): number;
+  /** Beat any node's DC by this much for root (0 = no overkill at this tier). */
+  overkillThreshold(tier: number): number;
+  threatStats(tier: number): ThreatStats;
+  /** Number of d6 a Shockgrid deals. */
+  shockgridDice(tier: number): number;
+  /** Persona health in Connection Points. */
+  maxCp(intMod: number, proficiency: number): number;
+  /** Connection types and what a dive crash does at each. */
+  connections: Record<ConnectionType, { label: string; crash: string }>;
+}
+
+/** Fills {placeholders} in a phrase. */
+export function phrase(ruleset: Ruleset, key: PhraseKey, vars: Record<string, string | number> = {}): string {
+  return ruleset.phrases[key].replace(/\{(\w+)\}/g, (_, k: string) => (k in vars ? String(vars[k]) : `{${k}}`));
 }
 
 /** Reads a setting, falling back to the ruleset default. */

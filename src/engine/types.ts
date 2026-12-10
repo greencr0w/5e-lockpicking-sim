@@ -28,8 +28,44 @@ export const NODE_TYPES = [
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
-/** Node types an encounter can contain in this release. */
-export const SUPPORTED_NODE_TYPES: readonly NodeType[] = ['entry', 'directory', 'data', 'firewall'];
+export type NodeCategory = 'network' | 'module' | 'countermeasure' | 'special';
+
+export const NODE_CATEGORY: Record<NodeType, NodeCategory> = {
+  entry: 'network',
+  directory: 'network',
+  firewall: 'network',
+  root: 'network',
+  data: 'module',
+  control: 'module',
+  security: 'module',
+  skill: 'module',
+  threat: 'countermeasure',
+  alarm: 'countermeasure',
+  feedback: 'countermeasure',
+  shockgrid: 'countermeasure',
+  lockout: 'countermeasure',
+  wipe: 'countermeasure',
+  'fake-shell': 'countermeasure',
+  trace: 'countermeasure',
+  reveal: 'special',
+  diagnose: 'special',
+  search: 'special',
+};
+
+export const isCountermeasure = (t: NodeType) => NODE_CATEGORY[t] === 'countermeasure';
+
+/** When a countermeasure fires. */
+export type TrapTrigger =
+  /** A failed check against a node it guards. */
+  | 'fail'
+  /** A check against a node it guards fails by 5 or more. */
+  | 'fail5'
+  /** The network's failure count reaches the threshold. */
+  | 'threshold'
+  /** Only when the GM fires it. */
+  | 'manual';
+
+export const TRAP_TRIGGERS: TrapTrigger[] = ['fail', 'fail5', 'threshold', 'manual'];
 
 export interface Position {
   x: number;
@@ -56,10 +92,19 @@ export interface NetNode {
   visibleAtStart: boolean;
   /** Concealed: not discovered when its parent unlocks; only the GM (or later, Reveal/Search) can show it. */
   hidden: boolean;
-  /** Countermeasures only (later stages). */
+  /** Countermeasures: whether it can fire. */
   armed: boolean;
-  /** Countermeasures only (later stages): nodes this trap guards. */
+  /** Countermeasures: nodes it guards. Empty means the nodes beside it (same parent) and its parent. */
   guards: string[];
+  /** Countermeasures: when it fires. Null means the ruleset default for the type. */
+  trigger: TrapTrigger | null;
+  /**
+   * Sub-kind. Control: generic, door, camera, turret, robot, ship.
+   * Alarm: silent, siren, drone. Trace: located, crash, lockout, custom.
+   */
+  variant: string | null;
+  /** Only found once the hacker has member rank (from a Security Daemon). */
+  membersOnly: boolean;
   position: Position;
   /** Exactly one parent. Only the entry node has none. */
   parentId: string | null;
@@ -98,14 +143,30 @@ export interface CheckInput {
   dice?: number[];
   mode: RollMode;
   bonus?: number;
-  /** Who made the check (player id or name). */
+  /** Hacker id who made the check. */
   actor?: string;
+  /** Situation modifier ids that applied (ruleset-defined). */
+  modifiers?: string[];
 }
 
 export interface NodeState {
   discovered: boolean;
   unlocked: boolean;
+  /** Countermeasure hacked or switched off. */
+  disarmed?: boolean;
+  /** Countermeasure has fired at least once. */
+  fired?: boolean;
+  /** Data erased by Purge Protocol. */
+  erased?: boolean;
+  /** The hacker is inside a Fake Shell decoy of this node (looks open, isn't). */
+  decoy?: string;
+  /** Threat deleted. */
+  destroyed?: boolean;
 }
+
+export type ConnectionType = 'basic' | 'shallow' | 'deep';
+export type TimeMode = 'rounds' | 'seconds';
+export type HackerStatus = 'connected' | 'crashed' | 'locked-out';
 
 export type LogKind = 'info' | 'success' | 'failure' | 'warning' | 'gm';
 
@@ -122,7 +183,40 @@ export interface LogEntry {
 }
 
 export interface HackerState {
+  id: string;
+  name: string;
+  /** Intelligence modifier, for CP. */
+  intMod: number;
+  proficiency: number;
   failures: number;
+  cp: number;
+  maxCp: number;
+  /** Feedback infection: disadvantage on Computers checks until cleansed. */
+  feedback: boolean;
+  feedbackDc: number;
+  status: HackerStatus;
+}
+
+export interface ThreatState {
+  hostile: boolean;
+  integrity: number;
+  maxIntegrity: number;
+  /** "Run threats at the table": HP the GM types in. */
+  gmHp: number | null;
+}
+
+/** A countdown. In rounds mode `remaining` counts rounds; in seconds mode it counts seconds while paused, and `endsAt` is set while running. */
+export interface Countdown {
+  nodeId: string;
+  unit: TimeMode;
+  remaining: number;
+  endsAt: number | null;
+  paused: boolean;
+}
+
+export interface PurgeState extends Countdown {
+  /** The hacker's one copy attempt has been used. */
+  copyUsed: boolean;
 }
 
 /** A run of an encounter. Stored separately so playing never changes the design. */
@@ -135,6 +229,20 @@ export interface Session {
   /** Failures across the whole network. */
   failures: number;
   hackers: Record<string, HackerState>;
+  /** Root access: modules and countermeasures need no further checks. */
+  root: boolean;
+  rank: 'visitor' | 'member';
+  /** Diagnose: players see every DC. */
+  showAllDcs: boolean;
+  /** Lockout: the terminal is frozen. */
+  lockout: { nodeId: string } | null;
+  threats: Record<string, ThreatState>;
+  trace: Countdown | null;
+  purge: PurgeState | null;
+  /** Data nodes the hacker copied before a purge. */
+  copied: string[];
+  round: number;
+  connection: ConnectionType;
   log: LogEntry[];
   nextLogId: number;
 }

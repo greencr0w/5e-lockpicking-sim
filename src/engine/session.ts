@@ -1,16 +1,37 @@
 import { childrenOf, entryNode, getNode } from './encounter';
-import type { CheckResult, Ruleset } from './ruleset';
-import type { CheckInput, Encounter, LogEntry, LogKind, NetNode, NodeState, Session } from './types';
+import { rollDice } from './dice';
+import type { Rng } from './dice';
+import { getSetting, phrase } from './ruleset';
+import type { CheckResult, PhraseKey, Ruleset } from './ruleset';
+import { NODE_CATEGORY, isCountermeasure } from './types';
+import type {
+  CheckInput,
+  ConnectionType,
+  Countdown,
+  Encounter,
+  HackerState,
+  LogEntry,
+  LogKind,
+  NetNode,
+  NodeState,
+  Session,
+  ThreatState,
+  TimeMode,
+  TrapTrigger,
+} from './types';
 
-export const SESSION_FORMAT_VERSION = 1;
+export const SESSION_FORMAT_VERSION = 2;
+
+/** Options for actions that roll dice or read the clock. Injected so tests are deterministic. */
+export interface Opts {
+  rng?: Rng;
+  now?: number;
+}
+
+// ---------------------------------------------------------------- helpers
 
 function clone(session: Session): Session {
-  return {
-    ...session,
-    nodes: Object.fromEntries(Object.entries(session.nodes).map(([k, v]) => [k, { ...v }])),
-    hackers: Object.fromEntries(Object.entries(session.hackers).map(([k, v]) => [k, { ...v }])),
-    log: [...session.log],
-  };
+  return structuredClone(session);
 }
 
 function pushLog(
@@ -23,13 +44,100 @@ function pushLog(
   session.log.push({ id: session.nextLogId++, at: new Date().toISOString(), kind, event, text, ...extra });
 }
 
+function say(
+  s: Session,
+  rs: Ruleset,
+  kind: LogKind,
+  key: PhraseKey,
+  vars: Record<string, string | number> = {},
+  extra: Partial<Pick<LogEntry, 'nodeId' | 'gmOnly'>> = {},
+) {
+  pushLog(s, kind, key, phrase(rs, key, vars), extra);
+}
+
 export function nodeState(session: Session, id: string): NodeState {
   return session.nodes[id] ?? { discovered: false, unlocked: false };
 }
 
+function st(session: Session, node: NetNode): NodeState {
+  return (session.nodes[node.id] ??= { discovered: false, unlocked: !node.locked });
+}
+
+/** Open for real (a Fake Shell decoy looks open but is not). */
+export function isOpen(session: Session, id: string): boolean {
+  const n = nodeState(session, id);
+  return n.unlocked && !n.decoy;
+}
+
+function canBeFound(node: NetNode, session: Session): boolean {
+  return !node.membersOnly || session.rank === 'member';
+}
+
+/** Concealed nodes are only found by Reveal, Search or the GM. A Fake Shell is always concealed. */
+function concealed(node: NetNode): boolean {
+  return node.hidden || node.type === 'fake-shell';
+}
+
+function triggerOf(rs: Ruleset, node: NetNode): TrapTrigger {
+  return node.trigger ?? rs.defaultTrigger[node.type] ?? 'fail';
+}
+
+/** Ids a countermeasure guards: its list, or else its parent and the nodes beside it. */
+export function guardedIds(enc: Encounter, trap: NetNode): string[] {
+  if (trap.guards.length) return trap.guards;
+  if (!trap.parentId) return [];
+  return [trap.parentId, ...childrenOf(enc, trap.parentId).filter((n) => n.id !== trap.id).map((n) => n.id)];
+}
+
+function isLive(session: Session, trap: NetNode): boolean {
+  return trap.armed && !nodeState(session, trap.id).disarmed;
+}
+
+function trapsGuarding(enc: Encounter, session: Session, nodeId: string): NetNode[] {
+  return enc.nodes.filter((t) => isCountermeasure(t.type) && isLive(session, t) && guardedIds(enc, t).includes(nodeId));
+}
+
+function setting<T extends number | boolean | string>(rs: Ruleset, enc: Encounter, key: string): T {
+  return getSetting<T>(rs, enc, key);
+}
+
+function timeMode(rs: Ruleset, enc: Encounter): TimeMode {
+  return setting<string>(rs, enc, 'timeMode') === 'seconds' ? 'seconds' : 'rounds';
+}
+
+function roundSeconds(rs: Ruleset, enc: Encounter): number {
+  return setting<number>(rs, enc, 'realtimeRoundSeconds');
+}
+
+export function makeHacker(rs: Ruleset, id: string, name: string, intMod = 3, proficiency = 2): HackerState {
+  const maxCp = rs.maxCp(intMod, proficiency);
+  return { id, name, intMod, proficiency, failures: 0, cp: maxCp, maxCp, feedback: false, feedbackDc: 0, status: 'connected' };
+}
+
+function hackerFor(session: Session, actor?: string): HackerState | undefined {
+  if (actor && session.hackers[actor]) return session.hackers[actor];
+  return Object.values(session.hackers)[0];
+}
+
+function threatState(rs: Ruleset, node: NetNode): ThreatState {
+  const stats = rs.threatStats(node.tier);
+  return { hostile: false, integrity: stats.integrity, maxIntegrity: stats.integrity, gmHp: null };
+}
+
+function modifierDc(rs: Ruleset, enc: Encounter, check: CheckInput): number {
+  if (!check.modifiers?.length) return 0;
+  const mods = rs.modifiers(enc);
+  return check.modifiers.reduce((sum, id) => sum + (mods.find((m) => m.id === id)?.dc ?? 0), 0);
+}
+
+/** The DC for a check against a node, including situation modifiers. */
+export function checkDc(enc: Encounter, session: Session, rs: Ruleset, node: NetNode, check?: CheckInput, extra = 0): number {
+  return rs.nodeDc(node, { encounter: enc, session }) + (check ? modifierDc(rs, enc, check) : 0) + extra;
+}
+
 /**
- * Discovers the non-hidden children of an unlocked node, continuing through
- * children that are already unlocked. Returns the newly discovered nodes.
+ * Discovers findable children of a node, continuing through children that are
+ * really open. Returns the newly discovered nodes.
  */
 function cascadeDiscover(enc: Encounter, session: Session, fromId: string): NetNode[] {
   const found: NetNode[] = [];
@@ -40,22 +148,55 @@ function cascadeDiscover(enc: Encounter, session: Session, fromId: string): NetN
     if (seen.has(id)) continue;
     seen.add(id);
     for (const child of childrenOf(enc, id)) {
-      if (child.hidden) continue;
-      const st = (session.nodes[child.id] ??= { discovered: false, unlocked: !child.locked });
-      if (!st.discovered) {
-        st.discovered = true;
+      if (concealed(child) || !canBeFound(child, session)) continue;
+      const cs = st(session, child);
+      if (!cs.discovered) {
+        cs.discovered = true;
         found.push(child);
       }
-      if (st.unlocked) queue.push(child.id);
+      if (cs.unlocked && !cs.decoy) queue.push(child.id);
     }
   }
   return found;
 }
 
+function discoverFromAllOpen(enc: Encounter, session: Session): NetNode[] {
+  const found: NetNode[] = [];
+  for (const n of enc.nodes) {
+    const ns = nodeState(session, n.id);
+    if (ns.discovered && ns.unlocked && !ns.decoy) found.push(...cascadeDiscover(enc, session, n.id));
+  }
+  return found;
+}
+
+function logDiscovered(s: Session, rs: Ruleset, nodes: NetNode[]) {
+  for (const d of nodes) pushLog(s, 'info', 'discovered', rs.messages.discovered(d), { nodeId: d.id });
+}
+
+/** True if every ancestor of the node is really open, so the hacker can reach it. */
+export function pathOpen(enc: Encounter, session: Session, nodeId: string): boolean {
+  let cur = getNode(enc, nodeId)?.parentId ?? null;
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    if (!isOpen(session, cur)) return false;
+    cur = getNode(enc, cur)?.parentId ?? null;
+  }
+  return true;
+}
+
+/** A Security Daemon is active while any armed daemon is not hacked. */
+export function daemonActive(enc: Encounter, session: Session): boolean {
+  return enc.nodes.some((n) => n.type === 'security' && !isOpen(session, n.id) && !nodeState(session, n.id).disarmed);
+}
+
+// ---------------------------------------------------------------- session start
+
 export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date()): Session {
   if (enc.ruleset.id !== ruleset.id) {
     throw new Error(`Encounter uses ruleset ${enc.ruleset.id}, not ${ruleset.id}`);
   }
+  const connection = setting<string>(ruleset, enc, 'connection') as ConnectionType;
   const session: Session = {
     formatVersion: SESSION_FORMAT_VERSION,
     encounterId: enc.id,
@@ -63,47 +204,57 @@ export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date())
     startedAt: now.toISOString(),
     nodes: {},
     failures: 0,
-    hackers: {},
+    hackers: { h1: makeHacker(ruleset, 'h1', 'Hacker') },
+    root: false,
+    rank: 'visitor',
+    showAllDcs: false,
+    lockout: null,
+    threats: {},
+    trace: null,
+    purge: null,
+    copied: [],
+    round: 1,
+    connection: ['basic', 'shallow', 'deep'].includes(connection) ? connection : 'basic',
     log: [],
     nextLogId: 1,
   };
   for (const n of enc.nodes) {
     session.nodes[n.id] = {
-      discovered: n.type === 'entry' || (n.visibleAtStart && !n.hidden),
+      discovered: n.type === 'entry' || (n.visibleAtStart && !concealed(n) && !n.membersOnly),
       unlocked: n.type === 'entry' || !n.locked,
     };
+    if (n.type === 'threat') session.threats[n.id] = threatState(ruleset, n);
   }
   pushLog(session, 'info', 'session-start', ruleset.messages.sessionStart(enc));
-  // Everything reachable through unlocked nodes is visible from the start.
-  for (const n of enc.nodes) {
-    const st = session.nodes[n.id]!;
-    if (st.discovered && st.unlocked) cascadeDiscover(enc, session, n.id);
-  }
+  discoverFromAllOpen(enc, session);
   return session;
 }
 
-/** True if every ancestor of the node is unlocked, so the hacker can reach it. */
-export function pathOpen(enc: Encounter, session: Session, nodeId: string): boolean {
-  let cur = getNode(enc, nodeId)?.parentId ?? null;
-  const seen = new Set<string>();
-  while (cur && !seen.has(cur)) {
-    seen.add(cur);
-    if (!nodeState(session, cur).unlocked) return false;
-    cur = getNode(enc, cur)?.parentId ?? null;
-  }
-  return true;
-}
+// ---------------------------------------------------------------- hacking
 
-export type AttemptBlock = 'unknown-node' | 'not-discovered' | 'already-open' | 'parent-locked';
+export type AttemptBlock =
+  | 'unknown-node'
+  | 'not-discovered'
+  | 'already-open'
+  | 'parent-locked'
+  | 'locked-out'
+  | 'disconnected'
+  | 'threat'
+  | 'destroyed';
 
 /** Why a node can't be hacked right now, or null if it can. */
-export function attemptBlock(enc: Encounter, session: Session, nodeId: string): AttemptBlock | null {
+export function attemptBlock(enc: Encounter, session: Session, nodeId: string, actor?: string): AttemptBlock | null {
   const node = getNode(enc, nodeId);
   if (!node) return 'unknown-node';
-  const st = nodeState(session, nodeId);
-  if (!st.discovered) return 'not-discovered';
-  if (st.unlocked) return 'already-open';
+  const ns = nodeState(session, nodeId);
+  if (!ns.discovered) return 'not-discovered';
+  if (ns.destroyed || ns.erased) return 'destroyed';
+  if (ns.unlocked) return 'already-open';
+  if (node.type === 'threat') return 'threat';
   if (!pathOpen(enc, session, nodeId)) return 'parent-locked';
+  if (session.lockout) return 'locked-out';
+  const h = hackerFor(session, actor);
+  if (h && h.status !== 'connected') return 'disconnected';
   return null;
 }
 
@@ -114,57 +265,642 @@ export interface HackOutcome {
   thresholdReached: boolean;
 }
 
+/** Things that happen when a node opens (by check, password, root or the GM). */
+function onUnlock(enc: Encounter, s: Session, rs: Ruleset, node: NetNode): NetNode[] {
+  const ns = st(s, node);
+  ns.discovered = true;
+  ns.unlocked = true;
+  delete ns.decoy;
+  const found: NetNode[] = [];
+  if (isCountermeasure(node.type)) {
+    ns.disarmed = true;
+    say(s, rs, 'success', 'disarmed', { name: node.name }, { nodeId: node.id });
+    if (s.trace?.nodeId === node.id) s.trace = null;
+    if (s.purge?.nodeId === node.id) s.purge = null;
+    if (s.lockout?.nodeId === node.id) s.lockout = null;
+  }
+  switch (node.type) {
+    case 'root':
+      if (!s.root) {
+        s.root = true;
+        say(s, rs, 'success', 'rootAccess', { name: node.name }, { nodeId: node.id });
+      }
+      break;
+    case 'security':
+      if (s.rank !== 'member') {
+        s.rank = 'member';
+        say(s, rs, 'success', 'memberRank', { name: node.name }, { nodeId: node.id });
+        found.push(...discoverFromAllOpen(enc, s));
+      }
+      break;
+    case 'reveal': {
+      for (const n of enc.nodes) {
+        if (n.hidden && canBeFound(n, s) && !nodeState(s, n.id).discovered) {
+          st(s, n).discovered = true;
+          found.push(n);
+        }
+      }
+      say(s, rs, 'success', 'reveal', { count: found.length }, { nodeId: node.id });
+      break;
+    }
+    case 'diagnose':
+      s.showAllDcs = true;
+      say(s, rs, 'success', 'diagnose', {}, { nodeId: node.id });
+      break;
+  }
+  found.push(...cascadeDiscover(enc, s, node.id));
+  return found;
+}
+
+function recordFailure(s: Session, actor?: string) {
+  s.failures += 1;
+  const h = hackerFor(s, actor);
+  if (h) h.failures += 1;
+}
+
 /** Resolves a hack attempt against one node. Pure: returns a new session. */
 export function attemptHack(
   enc: Encounter,
   session: Session,
-  ruleset: Ruleset,
+  rs: Ruleset,
   nodeId: string,
   check: CheckInput,
+  opts: Opts = {},
 ): HackOutcome {
-  const block = attemptBlock(enc, session, nodeId);
+  const block = attemptBlock(enc, session, nodeId, check.actor);
   if (block) throw new Error(`Cannot hack ${nodeId}: ${block}`);
   const node = getNode(enc, nodeId)!;
-  const next = clone(session);
-  const dc = ruleset.nodeDc(node, { encounter: enc, session });
-  const result = ruleset.resolveCheck(check, dc);
+  const s = clone(session);
+  const dc = checkDc(enc, session, rs, node, check);
+  const result = rs.resolveCheck(check, dc);
   let discovered: NetNode[] = [];
   let thresholdReached = false;
+  const actor = hackerFor(s, check.actor)?.id;
 
   if (result.success) {
-    next.nodes[nodeId] = { discovered: true, unlocked: true };
-    pushLog(next, 'success', 'hack-success', ruleset.messages.hackSuccess(node, result), { nodeId });
-    discovered = cascadeDiscover(enc, next, nodeId);
-    for (const d of discovered) pushLog(next, 'info', 'discovered', ruleset.messages.discovered(d), { nodeId: d.id });
-  } else {
-    next.failures += 1;
-    if (check.actor) {
-      const h = (next.hackers[check.actor] ??= { failures: 0 });
-      h.failures += 1;
+    const shell =
+      !s.root && result.margin < 5 ? trapsGuarding(enc, s, nodeId).find((t) => t.type === 'fake-shell') : undefined;
+    pushLog(s, 'success', 'hack-success', rs.messages.hackSuccess(node, result), { nodeId });
+    if (shell) {
+      // The hacker thinks they are in. They are in a decoy.
+      const ns = st(s, node);
+      ns.unlocked = true;
+      ns.decoy = shell.id;
+      st(s, shell).fired = true;
+      say(s, rs, 'gm', 'fakeShellGm', { name: node.name, shell: shell.name }, { nodeId, gmOnly: true });
+    } else {
+      discovered = onUnlock(enc, s, rs, node);
+      logDiscovered(s, rs, discovered);
+      const threshold = rs.overkillThreshold(node.tier);
+      if (
+        !s.root &&
+        node.type !== 'root' &&
+        threshold > 0 &&
+        result.margin >= threshold &&
+        setting<boolean>(rs, enc, 'rootByOverkill')
+      ) {
+        s.root = true;
+        say(s, rs, 'success', 'rootOverkill', { name: node.name, margin: result.margin }, { nodeId });
+      }
     }
-    pushLog(next, 'failure', 'hack-failure', ruleset.messages.hackFailure(node, result), { nodeId });
-    if (next.failures === enc.failureThreshold) {
+  } else {
+    recordFailure(s, actor);
+    pushLog(s, 'failure', 'hack-failure', rs.messages.hackFailure(node, result), { nodeId });
+    if (!s.root) {
+      for (const trap of trapsGuarding(enc, s, nodeId)) {
+        const trig = triggerOf(rs, trap);
+        if (trig === 'fail' || (trig === 'fail5' && result.margin <= -5)) fireTrap(enc, s, rs, trap, actor, opts);
+      }
+      if (node.type === 'security' && result.margin <= -5) {
+        for (const alarm of enc.nodes.filter((n) => n.type === 'alarm' && isLive(s, n))) fireTrap(enc, s, rs, alarm, actor, opts);
+      }
+    }
+    if (s.failures === enc.failureThreshold) {
       thresholdReached = true;
-      pushLog(next, 'warning', 'failure-threshold', ruleset.messages.failureThreshold(next.failures, enc.failureThreshold));
+      pushLog(s, 'warning', 'failure-threshold', rs.messages.failureThreshold(s.failures, enc.failureThreshold));
+      if (!s.root) {
+        for (const trap of enc.nodes.filter((t) => isCountermeasure(t.type) && isLive(s, t) && triggerOf(rs, t) === 'threshold')) {
+          fireTrap(enc, s, rs, trap, actor, opts);
+        }
+      }
     }
   }
-  return { session: next, result, discovered, thresholdReached };
+  return { session: s, result, discovered, thresholdReached };
 }
+
+/** Root access: open a module or countermeasure without a check. */
+export function rootOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!session.root) throw new Error('No root access');
+  const cat = NODE_CATEGORY[node.type];
+  if (cat !== 'module' && cat !== 'countermeasure' && cat !== 'special') throw new Error('Root does not open network nodes');
+  if (node.type === 'threat') throw new Error('Threats must be fought');
+  const block = attemptBlock(enc, session, nodeId);
+  if (block && block !== 'locked-out') throw new Error(`Cannot open ${nodeId}: ${block}`);
+  const s = clone(session);
+  say(s, rs, 'success', 'rootOpen', { name: node.name }, { nodeId });
+  logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  return s;
+}
+
+/** Root can skip the check on this node. */
+export function canRootOpen(enc: Encounter, session: Session, nodeId: string): boolean {
+  const node = getNode(enc, nodeId);
+  if (!node || !session.root || node.type === 'threat') return false;
+  const cat = NODE_CATEGORY[node.type];
+  if (cat === 'network') return false;
+  const block = attemptBlock(enc, session, nodeId);
+  return block === null || block === 'locked-out';
+}
+
+export function enterPassword(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, text: string, actor?: string): Session {
+  const block = attemptBlock(enc, session, nodeId, actor);
+  if (block) throw new Error(`Cannot enter a password on ${nodeId}: ${block}`);
+  const node = getNode(enc, nodeId)!;
+  const s = clone(session);
+  const ok = !!node.password && node.password.trim().toLowerCase() === text.trim().toLowerCase();
+  if (ok) {
+    say(s, rs, 'success', 'passwordOk', { name: node.name }, { nodeId });
+    logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  } else {
+    say(s, rs, 'failure', 'passwordBad', { name: node.name }, { nodeId });
+  }
+  return s;
+}
+
+/** Check whether an open node is a Fake Shell decoy. Players only learn the truth on a success against a decoy. */
+export function spotDecoy(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput): { session: Session; result: CheckResult } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  const ns = nodeState(session, nodeId);
+  if (!ns.unlocked) throw new Error('Only open nodes can be scanned');
+  const s = clone(session);
+  const dc = checkDc(enc, session, rs, node, check, setting<number>(rs, enc, 'fakeShellSpotBonus'));
+  const result = rs.resolveCheck(check, dc);
+  if (ns.decoy && result.success) {
+    const n2 = st(s, node);
+    n2.unlocked = false;
+    delete n2.decoy;
+    say(s, rs, 'warning', 'decoySpotted', { name: node.name }, { nodeId });
+  } else {
+    say(s, rs, 'info', 'decoyMissed', { name: node.name }, { nodeId });
+  }
+  return { session: s, result };
+}
+
+// ---------------------------------------------------------------- countermeasures
+
+function startCountdown(rs: Ruleset, enc: Encounter, nodeId: string, rounds: number, seconds: number, now: number): Countdown {
+  const unit = timeMode(rs, enc);
+  const remaining = unit === 'rounds' ? rounds : seconds;
+  return { nodeId, unit, remaining, endsAt: unit === 'seconds' ? now + remaining * 1000 : null, paused: false };
+}
+
+function remainingText(c: Countdown, now: number): string {
+  const n = c.unit === 'seconds' && c.endsAt !== null ? Math.max(0, Math.ceil((c.endsAt - now) / 1000)) : c.remaining;
+  return c.unit === 'rounds' ? `${n} round${n === 1 ? '' : 's'}` : `${n} seconds`;
+}
+
+/** Fires one countermeasure. Mutates the (already cloned) session. */
+function fireTrap(enc: Encounter, s: Session, rs: Ruleset, trap: NetNode, actor: string | undefined, opts: Opts) {
+  const rng = opts.rng;
+  const now = opts.now ?? Date.now();
+  const ns = st(s, trap);
+  ns.fired = true;
+  const silent = trap.type === 'alarm' && (trap.variant ?? 'silent') === 'silent';
+  if (!silent && !ns.discovered) ns.discovered = true;
+  const vars = { name: trap.name };
+  const h = hackerFor(s, actor);
+  switch (trap.type) {
+    case 'alarm': {
+      const v = trap.variant ?? 'silent';
+      if (v === 'silent') say(s, rs, 'gm', 'alarmSilent', vars, { nodeId: trap.id, gmOnly: true });
+      else say(s, rs, 'warning', v === 'drone' ? 'alarmDrone' : 'alarmSiren', vars, { nodeId: trap.id });
+      break;
+    }
+    case 'feedback':
+      if (h) {
+        h.feedback = true;
+        h.feedbackDc = rs.tierDc(trap.tier);
+        say(s, rs, 'failure', 'feedback', { ...vars, hacker: h.name, dc: h.feedbackDc }, { nodeId: trap.id });
+      }
+      break;
+    case 'shockgrid': {
+      const dice = rs.shockgridDice(trap.tier);
+      const rolls = rollDice(dice, 6, rng);
+      const dmg = rolls.reduce((a, b) => a + b, 0);
+      const dc = rs.nodeDc(trap, { encounter: enc, session: s });
+      say(s, rs, 'failure', 'shockgrid', { ...vars, dc, dice: `${dice}d6`, damage: dmg }, { nodeId: trap.id });
+      break;
+    }
+    case 'lockout':
+      s.lockout = { nodeId: trap.id };
+      say(s, rs, 'failure', 'lockout', vars, { nodeId: trap.id });
+      break;
+    case 'wipe':
+      if (!s.purge) {
+        s.purge = {
+          ...startCountdown(rs, enc, trap.id, setting<number>(rs, enc, 'purgeWarningRounds'), roundSeconds(rs, enc) * setting<number>(rs, enc, 'purgeWarningRounds'), now),
+          copyUsed: false,
+        };
+        say(s, rs, 'warning', 'purgeWarning', { ...vars, time: remainingText(s.purge, now) }, { nodeId: trap.id });
+      }
+      break;
+    case 'trace':
+      if (!s.trace) {
+        s.trace = startCountdown(rs, enc, trap.id, setting<number>(rs, enc, 'traceRounds'), setting<number>(rs, enc, 'traceSeconds'), now);
+        say(s, rs, 'warning', 'traceStart', { ...vars, time: remainingText(s.trace, now) }, { nodeId: trap.id });
+      }
+      break;
+    case 'threat': {
+      const t = (s.threats[trap.id] ??= threatState(rs, trap));
+      if (!t.hostile && !ns.destroyed) {
+        t.hostile = true;
+        say(s, rs, 'warning', 'threatHostile', { ...vars, integrity: t.integrity, dc: rs.nodeDc(trap, { encounter: enc, session: s }) }, { nodeId: trap.id });
+      }
+      break;
+    }
+    case 'fake-shell':
+      // Fake Shells act on narrow successes, not failures.
+      break;
+  }
+}
+
+/** GM: fire a countermeasure now. */
+export function gmFireTrap(enc: Encounter, session: Session, rs: Ruleset, trapId: string, opts: Opts = {}): Session {
+  const trap = getNode(enc, trapId);
+  if (!trap || !isCountermeasure(trap.type)) throw new Error('Not a countermeasure');
+  const s = clone(session);
+  say(s, rs, 'gm', 'triggeredByGm', { name: trap.name }, { nodeId: trapId, gmOnly: true });
+  fireTrap(enc, s, rs, trap, undefined, opts);
+  return s;
+}
+
+/** GM: arm or disarm a countermeasure for this session. */
+export function gmSetArmed(enc: Encounter, session: Session, trapId: string, armed: boolean): Session {
+  const trap = getNode(enc, trapId);
+  if (!trap || !isCountermeasure(trap.type)) throw new Error('Not a countermeasure');
+  const s = clone(session);
+  st(s, trap).disarmed = !armed;
+  return s;
+}
+
+export function lockoutBypass(enc: Encounter, session: Session, rs: Ruleset, check: CheckInput): { session: Session; result: CheckResult } {
+  if (!session.lockout) throw new Error('No lockout');
+  const node = getNode(enc, session.lockout.nodeId)!;
+  const s = clone(session);
+  const result = rs.resolveCheck(check, checkDc(enc, session, rs, node, check));
+  if (result.success) {
+    s.lockout = null;
+    say(s, rs, 'success', 'lockoutBypassed', { name: node.name, check: rs.checks.lockoutBypass });
+  } else say(s, rs, 'failure', 'lockoutHeld', { name: node.name });
+  return { session: s, result };
+}
+
+export function gmClearLockout(session: Session, rs: Ruleset): Session {
+  const s = clone(session);
+  s.lockout = null;
+  say(s, rs, 'gm', 'lockoutCleared');
+  return s;
+}
+
+export function cleanseFeedback(session: Session, rs: Ruleset, check: CheckInput): { session: Session; result: CheckResult } {
+  const s = clone(session);
+  const h = hackerFor(s, check.actor);
+  if (!h?.feedback) throw new Error('No feedback to cleanse');
+  const result = rs.resolveCheck(check, h.feedbackDc);
+  if (result.success) {
+    h.feedback = false;
+    say(s, rs, 'success', 'feedbackCleansed', { hacker: h.name });
+  } else say(s, rs, 'failure', 'feedbackStill', { hacker: h.name });
+  return { session: s, result };
+}
+
+// ---------------------------------------------------------------- purge protocol
+
+function executePurge(enc: Encounter, s: Session, rs: Ruleset) {
+  let count = 0;
+  for (const n of enc.nodes) {
+    if (n.type === 'data' && !nodeState(s, n.id).erased) {
+      st(s, n).erased = true;
+      count++;
+    }
+  }
+  const nodeId = s.purge?.nodeId;
+  s.purge = null;
+  say(s, rs, 'failure', 'purgeExecuted', { count, copied: s.copied.length }, nodeId ? { nodeId } : {});
+}
+
+/** The hacker's one chance to copy files before the purge. */
+export function purgeCopy(
+  enc: Encounter,
+  session: Session,
+  rs: Ruleset,
+  nodeIds: string[],
+  check: CheckInput,
+): { session: Session; result: CheckResult; copied: string[] } {
+  if (!session.purge) throw new Error('No purge in progress');
+  if (session.purge.copyUsed) throw new Error('The copy attempt has been used');
+  const trap = getNode(enc, session.purge.nodeId)!;
+  const s = clone(session);
+  s.purge!.copyUsed = true;
+  const result = rs.resolveCheck(check, checkDc(enc, session, rs, trap, check));
+  const valid = nodeIds.filter((id) => {
+    const n = getNode(enc, id);
+    const ns = nodeState(s, id);
+    return n?.type === 'data' && ns.unlocked && !ns.decoy && !ns.erased && !s.copied.includes(id);
+  });
+  let copied: string[] = [];
+  if (result.success) {
+    copied = valid.slice(0, result.margin >= 5 ? 2 : 1);
+    s.copied.push(...copied);
+    say(s, rs, 'success', 'purgeCopy', { files: copied.map((id) => getNode(enc, id)!.name).join(', ') || 'nothing' });
+  } else say(s, rs, 'failure', 'purgeCopyFail');
+  return { session: s, result, copied };
+}
+
+export function gmExecutePurge(enc: Encounter, session: Session, rs: Ruleset): Session {
+  const s = clone(session);
+  executePurge(enc, s, rs);
+  return s;
+}
+
+export function gmCancelPurge(session: Session, rs: Ruleset): Session {
+  const s = clone(session);
+  s.purge = null;
+  say(s, rs, 'gm', 'purgeCancelled');
+  return s;
+}
+
+export function gmRestoreData(session: Session, rs: Ruleset): Session {
+  const s = clone(session);
+  for (const ns of Object.values(s.nodes)) delete ns.erased;
+  say(s, rs, 'gm', 'dataRestored');
+  return s;
+}
+
+// ---------------------------------------------------------------- trace
+
+function traceFinal(enc: Encounter, s: Session, rs: Ruleset, opts: Opts) {
+  const trace = s.trace;
+  if (!trace) return;
+  const node = getNode(enc, trace.nodeId)!;
+  s.trace = null;
+  const effect = node.variant ?? 'located';
+  if (effect === 'crash') {
+    for (const h of Object.values(s.hackers)) if (h.status === 'connected') diveCrash(enc, s, rs, h, false, opts);
+  } else if (effect === 'lockout') {
+    for (const h of Object.values(s.hackers)) h.status = 'locked-out';
+    say(s, rs, 'failure', 'traceLockout', { name: node.name }, { nodeId: node.id });
+  } else if (effect === 'custom') {
+    pushLog(s, 'failure', 'traceCustom', node.content || `${node.name} completes.`, { nodeId: node.id });
+  } else {
+    say(s, rs, 'failure', 'traceLocated', { name: node.name }, { nodeId: node.id });
+  }
+}
+
+/** Fight the trace: success adds time, failing by 5 or more loses time. */
+export function traceAction(enc: Encounter, session: Session, rs: Ruleset, check: CheckInput, opts: Opts = {}): { session: Session; result: CheckResult } {
+  if (!session.trace) throw new Error('No trace running');
+  const node = getNode(enc, session.trace.nodeId)!;
+  const s = clone(session);
+  const now = opts.now ?? Date.now();
+  const result = rs.resolveCheck(check, checkDc(enc, session, rs, node, check));
+  const delta = result.success ? (result.margin >= 5 ? 2 : 1) : result.margin <= -5 ? -1 : 0;
+  const t = s.trace!;
+  const amount = t.unit === 'rounds' ? delta : delta * roundSeconds(rs, enc);
+  if (t.unit === 'seconds' && t.endsAt !== null) t.endsAt += amount * 1000;
+  else t.remaining += amount;
+  const time = remainingText(t, now);
+  if (delta > 0) say(s, rs, 'success', 'traceGain', { name: node.name, time });
+  else if (delta < 0) say(s, rs, 'failure', 'traceSlip', { name: node.name, time });
+  else say(s, rs, 'info', 'traceHold', { name: node.name, time });
+  const left = t.unit === 'seconds' && t.endsAt !== null ? t.endsAt - now : t.remaining;
+  if (left <= 0) traceFinal(enc, s, rs, opts);
+  return { session: s, result };
+}
+
+/** Disconnect: stops the trace, but the hacker is locked out of the network. */
+export function disconnect(session: Session, rs: Ruleset, actor?: string): Session {
+  const s = clone(session);
+  s.trace = null;
+  const h = hackerFor(s, actor);
+  if (h) {
+    h.status = 'locked-out';
+    say(s, rs, 'warning', 'disconnect', { hacker: h.name });
+  }
+  return s;
+}
+
+export function gmStopTrace(session: Session, rs: Ruleset): Session {
+  const s = clone(session);
+  s.trace = null;
+  say(s, rs, 'gm', 'traceStopped');
+  return s;
+}
+
+/** Pause or resume a countdown. */
+export function setPaused(session: Session, which: 'trace' | 'purge', paused: boolean, now = Date.now()): Session {
+  const s = clone(session);
+  const c = s[which];
+  if (!c || c.paused === paused) return session;
+  if (c.unit === 'seconds') {
+    if (paused && c.endsAt !== null) {
+      c.remaining = Math.max(0, Math.ceil((c.endsAt - now) / 1000));
+      c.endsAt = null;
+    } else if (!paused) c.endsAt = now + c.remaining * 1000;
+  }
+  c.paused = paused;
+  return s;
+}
+
+/** Real-time mode: fire anything whose time has run out. Returns the same object if nothing changed. */
+export function tick(enc: Encounter, session: Session, rs: Ruleset, opts: Opts = {}): Session {
+  const now = opts.now ?? Date.now();
+  const due = (c: Countdown | null) => !!c && c.unit === 'seconds' && !c.paused && c.endsAt !== null && c.endsAt <= now;
+  if (!due(session.trace) && !due(session.purge)) return session;
+  const s = clone(session);
+  if (due(s.trace)) traceFinal(enc, s, rs, opts);
+  if (due(s.purge)) executePurge(enc, s, rs);
+  return s;
+}
+
+/** Combat rounds: advance one round. Round-based trace and purge count down. */
+export function nextRound(enc: Encounter, session: Session, rs: Ruleset, opts: Opts = {}): Session {
+  const s = clone(session);
+  s.round += 1;
+  say(s, rs, 'info', 'newRound', { round: s.round });
+  if (s.trace && s.trace.unit === 'rounds' && !s.trace.paused) {
+    s.trace.remaining -= 1;
+    const node = getNode(enc, s.trace.nodeId)!;
+    if (s.trace.remaining <= 0) traceFinal(enc, s, rs, opts);
+    else say(s, rs, 'warning', 'traceTick', { name: node.name, time: remainingText(s.trace, 0) });
+  }
+  if (s.purge && s.purge.unit === 'rounds' && !s.purge.paused) {
+    s.purge.remaining -= 1;
+    if (s.purge.remaining <= 0) executePurge(enc, s, rs);
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- threats, CP and dive crash
+
+function diveCrash(enc: Encounter, s: Session, rs: Ruleset, h: HackerState, byThreat: boolean, opts: Opts) {
+  h.status = 'crashed';
+  const key: PhraseKey = s.connection === 'deep' ? 'diveCrashDeep' : s.connection === 'shallow' ? 'diveCrashShallow' : 'diveCrashBasic';
+  say(s, rs, 'failure', key, { hacker: h.name, wait: byThreat ? '1 hour' : '1 minute' });
+  if (byThreat && s.connection === 'deep' && setting<boolean>(rs, enc, 'deepDiveDamage')) {
+    const rolls = rollDice(2, 10, opts.rng);
+    say(s, rs, 'failure', 'deepDiveDamage', { hacker: h.name, damage: rolls[0]! + rolls[1]! });
+  }
+}
+
+function damageCp(enc: Encounter, s: Session, rs: Ruleset, h: HackerState, threat: NetNode, opts: Opts) {
+  const dice = rs.threatStats(threat.tier).damageDice;
+  const dmg = rollDice(dice, 6, opts.rng).reduce((a, b) => a + b, 0);
+  h.cp = Math.max(0, h.cp - dmg);
+  say(s, rs, 'failure', 'threatHit', { name: threat.name, hacker: h.name, damage: dmg, cp: h.cp, maxCp: h.maxCp }, { nodeId: threat.id });
+  if (h.cp === 0) {
+    say(s, rs, 'failure', 'cpZero', { hacker: h.name });
+    diveCrash(enc, s, rs, h, true, opts);
+  }
+}
+
+function hostileThreat(enc: Encounter, session: Session, threatId: string): NetNode {
+  const node = getNode(enc, threatId);
+  if (!node || node.type !== 'threat') throw new Error('Not a threat');
+  if (!session.threats[threatId]?.hostile || nodeState(session, threatId).destroyed) throw new Error('That threat is not hostile');
+  return node;
+}
+
+function activeHacker(s: Session, actor?: string): HackerState {
+  const h = hackerFor(s, actor);
+  if (!h) throw new Error('No hacker');
+  if (h.status !== 'connected') throw new Error(`${h.name} is not connected`);
+  return h;
+}
+
+export type ThreatAction = 'attack' | 'evade' | 'process';
+
+/** One round's action against a hostile Threat. */
+export function threatAction(
+  enc: Encounter,
+  session: Session,
+  rs: Ruleset,
+  threatId: string,
+  action: ThreatAction,
+  check: CheckInput,
+  opts: Opts = {},
+): { session: Session; result: CheckResult } {
+  const node = hostileThreat(enc, session, threatId);
+  const s = clone(session);
+  const h = activeHacker(s, check.actor);
+  const t = s.threats[threatId]!;
+  const result = rs.resolveCheck(check, checkDc(enc, session, rs, node, check));
+  if (action === 'attack') {
+    if (result.success) {
+      t.integrity = Math.max(0, t.integrity - (result.margin >= 5 ? 2 : 1));
+      if (t.integrity === 0) {
+        t.hostile = false;
+        st(s, node).destroyed = true;
+        say(s, rs, 'success', 'threatDeleted', { name: node.name }, { nodeId: threatId });
+      } else say(s, rs, 'success', 'threatMiss', { name: node.name, integrity: t.integrity, max: t.maxIntegrity }, { nodeId: threatId });
+    } else damageCp(enc, s, rs, h, node, opts);
+  } else if (action === 'evade') {
+    if (result.success) say(s, rs, 'info', 'threatEvaded', { name: node.name, hacker: h.name }, { nodeId: threatId });
+    else damageCp(enc, s, rs, h, node, opts);
+  } else {
+    if (result.success) {
+      const heal = rollDice(1, 6, opts.rng)[0]! + h.intMod;
+      h.cp = Math.min(h.maxCp, h.cp + Math.max(0, heal));
+      say(s, rs, 'success', 'threatProcess', { hacker: h.name, amount: Math.max(0, heal), cp: h.cp, maxCp: h.maxCp }, { nodeId: threatId });
+    } else say(s, rs, 'info', 'threatEvaded', { name: node.name, hacker: h.name }, { nodeId: threatId });
+  }
+  return { session: s, result };
+}
+
+/** A support hacker helps: the next attack has advantage. */
+export function threatHelp(enc: Encounter, session: Session, rs: Ruleset, threatId: string, helperName: string): Session {
+  const node = hostileThreat(enc, session, threatId);
+  const s = clone(session);
+  say(s, rs, 'info', 'threatHelp', { name: node.name, hacker: helperName }, { nodeId: threatId });
+  return s;
+}
+
+export function gmSetThreat(enc: Encounter, session: Session, rs: Ruleset, threatId: string, patch: Partial<ThreatState>): Session {
+  const node = getNode(enc, threatId);
+  if (!node || node.type !== 'threat') throw new Error('Not a threat');
+  const s = clone(session);
+  const t = (s.threats[threatId] ??= threatState(rs, node));
+  Object.assign(t, patch);
+  if (patch.hostile) {
+    st(s, node).discovered = true;
+    delete st(s, node).destroyed;
+    if (t.integrity <= 0) t.integrity = t.maxIntegrity;
+    say(s, rs, 'warning', 'threatHostile', { name: node.name, integrity: t.integrity, dc: rs.nodeDc(node, { encounter: enc, session: s }) }, { nodeId: threatId });
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- modules and specials
+
+export function useControl(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, actor?: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node || node.type !== 'control') throw new Error('Not a control');
+  const ns = nodeState(session, nodeId);
+  if (!ns.unlocked) throw new Error('Control is locked');
+  const s = clone(session);
+  const h = hackerFor(s, actor);
+  say(s, rs, 'success', 'controlUsed', { name: node.name, hacker: h?.name ?? 'Hacker', effect: ns.decoy ? 'Command accepted.' : node.content || 'Command accepted.' }, { nodeId });
+  if (ns.decoy) pushLog(s, 'gm', 'decoy-control', `Decoy: ${node.name} did nothing.`, { nodeId, gmOnly: true });
+  return s;
+}
+
+/** True if the hacker has an open Search node to use. */
+export function canSearch(enc: Encounter, session: Session): boolean {
+  return enc.nodes.some((n) => n.type === 'search' && isOpen(session, n.id));
+}
+
+export function search(enc: Encounter, session: Session, rs: Ruleset, term: string): { session: Session; found: NetNode[] } {
+  if (!canSearch(enc, session)) throw new Error('No open Search node');
+  const q = term.trim().toLowerCase();
+  const s = clone(session);
+  const found =
+    q.length < 2
+      ? []
+      : enc.nodes.filter(
+          (n) =>
+            !nodeState(s, n.id).discovered &&
+            canBeFound(n, s) &&
+            !(n.type === 'alarm' && (n.variant ?? 'silent') === 'silent') &&
+            (n.name.toLowerCase().includes(q) || n.content.toLowerCase().includes(q)),
+        );
+  for (const n of found) st(s, n).discovered = true;
+  if (found.length) say(s, rs, 'success', 'searchFound', { term, names: found.map((n) => n.name).join(', ') });
+  else say(s, rs, 'info', 'searchNothing', { term });
+  return { session: s, found };
+}
+
+// ---------------------------------------------------------------- GM controls
 
 /** GM: open or close a node without a check. */
 export function gmSetUnlocked(enc: Encounter, session: Session, ruleset: Ruleset, nodeId: string, unlocked: boolean): Session {
   const node = getNode(enc, nodeId);
   if (!node) throw new Error(`No node ${nodeId}`);
   if (node.type === 'entry' && !unlocked) throw new Error('Entry cannot be locked');
-  const next = clone(session);
-  next.nodes[nodeId] = { discovered: true, unlocked };
-  pushLog(next, 'gm', unlocked ? 'gm-unlock' : 'gm-lock', unlocked ? ruleset.messages.gmUnlock(node) : ruleset.messages.gmLock(node), { nodeId });
+  const s = clone(session);
   if (unlocked) {
-    for (const d of cascadeDiscover(enc, next, nodeId)) {
-      pushLog(next, 'info', 'discovered', ruleset.messages.discovered(d), { nodeId: d.id });
-    }
+    pushLog(s, 'gm', 'gm-unlock', ruleset.messages.gmUnlock(node), { nodeId });
+    logDiscovered(s, ruleset, onUnlock(enc, s, ruleset, node));
+  } else {
+    const ns = st(s, node);
+    ns.discovered = true;
+    ns.unlocked = false;
+    delete ns.decoy;
+    pushLog(s, 'gm', 'gm-lock', ruleset.messages.gmLock(node), { nodeId });
   }
-  return next;
+  return s;
 }
 
 /** GM: show or hide a node from players. */
@@ -172,47 +908,122 @@ export function gmSetDiscovered(enc: Encounter, session: Session, ruleset: Rules
   const node = getNode(enc, nodeId);
   if (!node) throw new Error(`No node ${nodeId}`);
   if (node.type === 'entry' && !discovered) throw new Error('Entry is always visible');
-  const next = clone(session);
-  const st = nodeState(next, nodeId);
-  next.nodes[nodeId] = { ...st, discovered };
-  pushLog(next, 'gm', discovered ? 'gm-reveal' : 'gm-hide', discovered ? ruleset.messages.gmReveal(node) : ruleset.messages.gmHide(node), {
+  const s = clone(session);
+  const ns = st(s, node);
+  ns.discovered = discovered;
+  pushLog(s, 'gm', discovered ? 'gm-reveal' : 'gm-hide', discovered ? ruleset.messages.gmReveal(node) : ruleset.messages.gmHide(node), {
     nodeId,
     gmOnly: !discovered,
   });
-  if (discovered && st.unlocked) {
-    for (const d of cascadeDiscover(enc, next, nodeId)) {
-      pushLog(next, 'info', 'discovered', ruleset.messages.discovered(d), { nodeId: d.id });
-    }
-  }
-  return next;
+  if (discovered && ns.unlocked && !ns.decoy) logDiscovered(s, ruleset, cascadeDiscover(enc, s, nodeId));
+  return s;
 }
 
 /** GM: add a free-text line to the log. */
 export function gmNote(session: Session, text: string, gmOnly = false): Session {
-  const next = clone(session);
-  pushLog(next, 'gm', 'gm-note', text, { gmOnly });
-  return next;
+  const s = clone(session);
+  pushLog(s, 'gm', 'gm-note', text, { gmOnly });
+  return s;
+}
+
+export function gmSetConnection(session: Session, connection: ConnectionType): Session {
+  const s = clone(session);
+  s.connection = connection;
+  return s;
+}
+
+export function gmSetRoot(session: Session, rs: Ruleset, root: boolean): Session {
+  const s = clone(session);
+  s.root = root;
+  if (root) say(s, rs, 'gm', 'rootAccess', { name: 'GM' });
+  return s;
+}
+
+export function gmAddHacker(session: Session, rs: Ruleset, name: string, intMod = 3, proficiency = 2): Session {
+  const s = clone(session);
+  let i = Object.keys(s.hackers).length + 1;
+  while (s.hackers[`h${i}`]) i++;
+  s.hackers[`h${i}`] = makeHacker(rs, `h${i}`, name, intMod, proficiency);
+  return s;
+}
+
+export function gmUpdateHacker(
+  session: Session,
+  rs: Ruleset,
+  id: string,
+  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback'>>,
+): Session {
+  const s = clone(session);
+  const h = s.hackers[id];
+  if (!h) throw new Error(`No hacker ${id}`);
+  const fullBefore = h.cp === h.maxCp;
+  Object.assign(h, patch);
+  h.maxCp = rs.maxCp(h.intMod, h.proficiency);
+  if (patch.cp === undefined && (fullBefore || h.cp > h.maxCp)) h.cp = h.maxCp;
+  h.cp = Math.max(0, Math.min(h.maxCp, h.cp));
+  return s;
+}
+
+export function gmRemoveHacker(session: Session, id: string): Session {
+  if (Object.keys(session.hackers).length <= 1) throw new Error('Keep at least one hacker');
+  const s = clone(session);
+  delete s.hackers[id];
+  return s;
+}
+
+/** GM: let a crashed or locked-out hacker back in, with CP restored if it ran out. */
+export function gmReconnect(session: Session, rs: Ruleset, id: string): Session {
+  const s = clone(session);
+  const h = s.hackers[id];
+  if (!h) throw new Error(`No hacker ${id}`);
+  h.status = 'connected';
+  if (h.cp === 0) h.cp = h.maxCp;
+  say(s, rs, 'info', 'reconnect', { hacker: h.name });
+  return s;
 }
 
 /**
  * Brings a session in line with an encounter that was edited after the session started:
  * new nodes get their start state, deleted nodes are dropped.
  */
-export function reconcileSession(enc: Encounter, session: Session): Session {
-  const next = clone(session);
+export function reconcileSession(enc: Encounter, session: Session, rs?: Ruleset): Session {
+  const s = clone(session);
+  // Sessions saved by stage 1 lack the newer fields.
+  s.hackers ??= {};
+  for (const [id, h] of Object.entries(s.hackers)) {
+    if (!h.id && rs) s.hackers[id] = { ...makeHacker(rs, id, 'Hacker'), failures: h.failures ?? 0 };
+  }
+  if (rs && Object.keys(s.hackers).length === 0) s.hackers.h1 = makeHacker(rs, 'h1', 'Hacker');
+  s.root ??= false;
+  s.rank ??= 'visitor';
+  s.showAllDcs ??= false;
+  s.lockout ??= null;
+  s.threats ??= {};
+  s.trace ??= null;
+  s.purge ??= null;
+  s.copied ??= [];
+  s.round ??= 1;
+  s.connection ??= 'basic';
+  s.formatVersion = SESSION_FORMAT_VERSION;
+
   const ids = new Set(enc.nodes.map((n) => n.id));
-  for (const id of Object.keys(next.nodes)) if (!ids.has(id)) delete next.nodes[id];
+  for (const id of Object.keys(s.nodes)) if (!ids.has(id)) delete s.nodes[id];
+  for (const id of Object.keys(s.threats)) if (!ids.has(id)) delete s.threats[id];
+  if (s.trace && !ids.has(s.trace.nodeId)) s.trace = null;
+  if (s.purge && !ids.has(s.purge.nodeId)) s.purge = null;
+  if (s.lockout && !ids.has(s.lockout.nodeId)) s.lockout = null;
+  s.copied = s.copied.filter((id) => ids.has(id));
   for (const n of enc.nodes) {
-    if (!next.nodes[n.id]) {
-      const parentOpen = n.parentId ? nodeState(next, n.parentId).unlocked && nodeState(next, n.parentId).discovered : true;
-      next.nodes[n.id] = {
-        discovered: n.type === 'entry' || (!n.hidden && (n.visibleAtStart || parentOpen)),
+    if (!s.nodes[n.id]) {
+      const parentOpen = n.parentId ? isOpen(s, n.parentId) && nodeState(s, n.parentId).discovered : true;
+      s.nodes[n.id] = {
+        discovered: n.type === 'entry' || (!concealed(n) && canBeFound(n, s) && (n.visibleAtStart || parentOpen)),
         unlocked: n.type === 'entry' || !n.locked,
       };
     }
+    if (n.type === 'threat' && rs && !s.threats[n.id]) s.threats[n.id] = threatState(rs, n);
   }
-  // Entry is always open.
   const e = entryNode(enc);
-  next.nodes[e.id] = { discovered: true, unlocked: true };
-  return next;
+  s.nodes[e.id] = { discovered: true, unlocked: true };
+  return s;
 }

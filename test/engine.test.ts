@@ -66,7 +66,8 @@ describe('encounter editing', () => {
   it('flags node types the ruleset does not support yet', () => {
     const { enc } = sampleNetwork();
     const bad = addNode(enc, 'trace').encounter;
-    expect(validateGraph(bad, eg).join()).toMatch(/does not support/);
+    expect(validateGraph(bad, { ...eg, nodeTypes: ['entry', 'directory', 'data', 'firewall'] }).join()).toMatch(/does not support/);
+    expect(validateGraph(bad, eg)).toEqual([]);
   });
 });
 
@@ -120,12 +121,12 @@ describe('sessions and hacking', () => {
     const { enc, ids } = sampleNetwork();
     let s = startSession(enc, eg);
     const outs = [1, 2, 3, 4].map(() => {
-      const o = attemptHack(enc, s, eg, ids.dir!, { total: 1, mode: 'normal', actor: 'p1' });
+      const o = attemptHack(enc, s, eg, ids.dir!, { total: 1, mode: 'normal', actor: 'h1' });
       s = o.session;
       return o;
     });
     expect(s.failures).toBe(4);
-    expect(s.hackers.p1!.failures).toBe(4);
+    expect(s.hackers.h1!.failures).toBe(4);
     expect(outs.map((o) => o.thresholdReached)).toEqual([false, false, true, false]);
     expect(s.log.filter((l) => l.event === 'failure-threshold')).toHaveLength(1);
   });
