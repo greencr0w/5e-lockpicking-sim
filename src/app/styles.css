@@ -405,3 +405,54 @@ h1.glow::after { content: ''; display: block; height: 6px; margin-top: 0.3rem; b
 /* New chronicle lines are inked in */
 .terminal__line { animation: ink-in 0.8s ease-out; }
 @keyframes ink-in { from { opacity: 0; filter: blur(1.5px); } to { opacity: 1; filter: none; } }
+
+/* ---- Stage: lock face or map ---- */
+.stage { position: relative; min-height: 0; display: flex; flex-direction: column; }
+.stage > .map, .stage > .lockface { flex: 1; min-height: 0; }
+.stage__tabs { position: absolute; top: 10px; left: 12px; z-index: 5; display: flex; gap: 0; }
+.stage__tab {
+  font-family: var(--mono); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.06em; cursor: pointer;
+  color: var(--dim); background: #120e0b; border: 2px solid var(--iron); padding: 0.2rem 0.8rem;
+}
+.stage__tab + .stage__tab { border-left: 0; }
+.stage__tab.on { color: #1a120a; background: linear-gradient(180deg, #c08a4a 0%, #8a5a2b 100%); border-color: #5e3d1c; }
+
+/* ---- Lock face ---- */
+.lockface { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 3.2rem 1.2rem 1.2rem; overflow: auto;
+  background: radial-gradient(ellipse at center, #17120e 0%, #0a0806 100%); }
+.lockface__svg { width: 100%; max-width: 980px; height: auto; filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.8)); }
+.lf-housing { fill: url(#lf-iron); stroke: #5a4936; stroke-width: 3; }
+.lf-arcane { fill: none; stroke: #6fa89c; stroke-width: 2; stroke-dasharray: 2 6; opacity: 0.8; animation: rune-pulse 2.4s ease-in-out infinite; }
+@keyframes rune-pulse { 50% { opacity: 0.35; } }
+.lf-plug { stroke: #3b3026; stroke-width: 2; }
+.lf-shear { stroke: #e0952f; stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.6; }
+.lf-keyway { fill: #050403; stroke: #6b5843; stroke-width: 2; cursor: pointer; }
+.lf-pin { cursor: pointer; }
+.lf-chamber { fill: #0c0907; stroke: #2e251c; stroke-width: 2; }
+.lf-spring { fill: none; stroke: #7a6448; stroke-width: 2; }
+.lf-driver { fill: #8a7356; stroke: #1a140f; stroke-width: 1.5; transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.lf-keypin { fill: url(#lf-brass); stroke: #3a2810; stroke-width: 1.5; }
+.lf-pin.is-unset .lf-driver { fill: #5e4e3c; }
+.lf-pin.is-set .lf-driver, .lf-pin.is-set .lf-keypin { filter: drop-shadow(0 0 4px rgba(224, 149, 47, 0.5)); }
+.lf-pin.is-ready .lf-chamber { stroke: #e0952f; animation: chamber-glow 3s ease-in-out infinite; }
+@keyframes chamber-glow { 50% { stroke: #8a5a2b; } }
+.lf-pin.is-selected .lf-chamber { stroke: #6fa89c; stroke-width: 3; }
+.lf-pin.is-false .lf-chamber { stroke: #c0392b; stroke-dasharray: 4 3; }
+.lf-label { fill: #dccbaa; font-family: var(--plain); font-size: 13px; text-anchor: middle; }
+.lf-dc { fill: #e0952f; font-family: var(--mono); font-size: 11px; text-anchor: middle; }
+.lf-false { fill: #e0604f; font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; text-anchor: middle; }
+.lf-jammed { fill: #e0604f; font-family: var(--mono); font-weight: 700; font-size: 16px; letter-spacing: 0.3em; text-anchor: middle; }
+.lf-bolt { cursor: pointer; }
+.lf-bolt__bar { stroke: #3a2810; stroke-width: 2; transition: transform 0.8s ease-in-out; }
+.lf-bolt.is-open .lf-bolt__bar { transform: translateX(-70px); }
+.lf-strike { fill: #0c0907; stroke: #5a4936; stroke-width: 2; }
+.lockface__others { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; max-width: 980px; }
+.lf-chip {
+  display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; font-family: var(--plain); font-size: 0.9rem;
+  color: var(--ink); background: var(--plate); border: 2px solid var(--iron); padding: 0.2rem 0.6rem;
+}
+.lf-chip.is-trap { color: var(--torch); border-color: #6b4515; }
+.lf-chip.is-open { border-top-color: #b08a5a; }
+.lf-chip.is-selected { outline: 2px solid var(--verdigris); }
+.lockface__empty { text-align: center; }
+.lf-pin.is-selected .lf-chamber { stroke: #6fa89c; stroke-width: 3; animation: none; }

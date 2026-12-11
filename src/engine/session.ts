@@ -109,6 +109,12 @@ function roundSeconds(rs: Ruleset, enc: Encounter): number {
   return setting<number>(rs, enc, 'realtimeRoundSeconds');
 }
 
+/** "Hacker" in the hacking sim; the lock game says "Lockpicker". */
+function defaultHackerName(rs: Ruleset): string {
+  const t = rs.terminology.hacker;
+  return t[0]!.toUpperCase() + t.slice(1);
+}
+
 export function makeHacker(rs: Ruleset, id: string, name: string, intMod = 3, proficiency = 2): HackerState {
   const maxCp = rs.maxCp(intMod, proficiency);
   return { id, name, intMod, proficiency, failures: 0, cp: maxCp, maxCp, feedback: false, feedbackDc: 0, status: 'connected' };
@@ -204,7 +210,7 @@ export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date())
     startedAt: now.toISOString(),
     nodes: {},
     failures: 0,
-    hackers: { h1: makeHacker(ruleset, 'h1', 'Hacker') },
+    hackers: { h1: makeHacker(ruleset, 'h1', defaultHackerName(ruleset)) },
     root: false,
     rank: 'visitor',
     showAllDcs: false,
@@ -977,7 +983,7 @@ export function gmUpdateHacker(
   session: Session,
   rs: Ruleset,
   id: string,
-  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback'>>,
+  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception'>>,
 ): Session {
   const s = clone(session);
   const h = s.hackers[id];
@@ -1157,5 +1163,64 @@ export function spendTime(enc: Encounter, session: Session, rs: Ruleset, opts: O
   const n = timeMode(rs, enc) === 'rounds' ? roundsPerAttempt(rs, enc) : 0;
   let s = session;
   for (let i = 0; i < n; i++) s = nextRound(enc, s, rs, opts);
+  return s;
+}
+
+/** True when the ruleset has the optional pickBreakage setting and it is on. */
+export function pickBreakageOn(rs: Ruleset, enc: Encounter): boolean {
+  return rs.settings.some((d) => d.key === 'pickBreakage') && setting<boolean>(rs, enc, 'pickBreakage');
+}
+
+/** Pick checks are thieves' tools checks: every part except other-approach (skill) parts. */
+export function usesPicks(node: NetNode): boolean {
+  return node.type !== 'skill' && node.type !== 'entry';
+}
+
+/** Throws if pick breakage is on and the picker has no picks left. */
+export function assertHasPicks(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, actor?: string) {
+  const node = getNode(enc, nodeId);
+  const h = hackerFor(session, actor);
+  if (node && h && usesPicks(node) && pickBreakageOn(rs, enc) && h.cp <= 0) throw new Error(`${h.name} has no picks left`);
+}
+
+/** After a pick attempt: failing by 5 or more snaps a pick, when pick breakage is on. */
+export function afterPick(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, result: CheckResult, actor?: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node || !usesPicks(node) || !pickBreakageOn(rs, enc) || result.margin > -5) return session;
+  const s = clone(session);
+  const h = hackerFor(s, actor);
+  if (!h) return s;
+  h.cp = Math.max(0, h.cp - 1);
+  pushLog(s, 'failure', 'pick-broken', `SNAP: ${h.name}'s pick breaks in ${node.name}. ${h.cp} left.`, { nodeId });
+  if (h.cp === 0) pushLog(s, 'warning', 'picks-out', `${h.name} has no picks left. Force it, find a key, or borrow some tools.`, { nodeId });
+  return s;
+}
+
+/** Reliable Talent: on a check the app rolled, any d20 below 10 counts as 10. */
+export function applyReliableTalent(session: Session, rs: Ruleset, check: CheckInput): CheckInput {
+  const h = hackerFor(session, check.actor);
+  if (!h?.reliableTalent || !check.dice?.length) return check;
+  if (check.dice.every((d) => d >= 10)) return check;
+  const dice = check.dice.map((d) => Math.max(10, d));
+  return { ...check, dice, total: rs.totalFromDice(dice, check.bonus ?? 0, check.mode) };
+}
+
+/** Passive Perception: spots hidden traps on found parts whose DC is at or below the best passive score. */
+export function passiveSpot(enc: Encounter, session: Session, rs: Ruleset): Session {
+  const best = Math.max(0, ...Object.values(session.hackers).map((h) => h.passivePerception ?? 0));
+  if (best <= 0) return session;
+  const spotted = enc.nodes.filter(
+    (t) =>
+      isCountermeasure(t.type) &&
+      t.type !== 'fake-shell' &&
+      isLive(session, t) &&
+      !nodeState(session, t.id).discovered &&
+      guardedIds(enc, t).some((g) => nodeState(session, g).discovered) &&
+      rs.nodeDc(t, { encounter: enc, session }) <= best,
+  );
+  if (!spotted.length) return session;
+  const s = clone(session);
+  for (const t of spotted) st(s, t).discovered = true;
+  pushLog(s, 'warning', 'passive-spot', `A sharp eye catches it: ${spotted.map((t) => t.name).join(', ')}.`);
   return s;
 }

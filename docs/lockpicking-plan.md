@@ -98,6 +98,6 @@ How each mechanic reads at the table now, and what is left.
 | False set | A narrow success only feels set; Investigation to notice | Done (wording) |
 | Poison needle, blades, acid, jam, patrol, bell | 5e traps with SRD numbers | Done (wording) |
 | Guardians | Fought in normal 5e combat; app tracks HP | Done (default) |
-| Picks | Only matter with pick breakage (GM setting, off by default) | Phase 4 |
-| Reliable Talent, passive Perception | Rogue 11+ minimum 10; passive Perception spots traps without a search | Not yet |
-| Lock face view for players | Pins shown set / unset / false-set, bolt at the end | Phase 3 |
+| Picks | "Picks can break" setting (off by default): failing by 5+ snaps one; at zero that picker cannot pick | Done |
+| Reliable Talent, passive Perception | Per lockpicker: d20 below 10 counts as 10 on rolled pick/search checks; passive Perception spots hidden traps on found parts | Done |
+| Lock face view | Cut-away cylinder: pins set or unset on the shear line, spool pins for wards, bolt slides when open; default for players, GM can toggle; false sets marked for the GM only | Done |

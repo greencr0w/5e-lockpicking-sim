@@ -96,6 +96,7 @@ export const dnd5eLocks: Ruleset = {
     { key: 'firewallBonus', label: 'Ward or spool pin DC bonus', type: 'number', default: 2, help: 'Added to the lock DC of ward and spool pin parts. Not added to a custom DC.' },
     { key: 'securityBonus', label: 'Arcane Lock DC bonus', type: 'number', default: 10, help: 'Added to every other DC while an Arcane Lock is active (the spell gives +10). Locks do not stack.' },
     { key: 'rootByOverkill', label: 'Rake it open', type: 'boolean', default: true, help: 'Beat any pin by 10 or more and the whole lock opens (Simple locks and up). Homebrew.' },
+    { key: 'pickBreakage', label: 'Picks can break', type: 'boolean', default: false, help: 'Homebrew. Failing a thieves\' tools check by 5 or more snaps a pick. With none left, that picker cannot pick until they get more.' },
     { key: 'roundsPerAttempt', label: 'Rounds each attempt takes', type: 'number', default: 1, help: 'Picking, searching for traps or forcing takes an action. Each try moves round-based timers (patrols, acid) on by this many rounds. 0 = only the GM moves time.' },
     { key: 'timeMode', label: 'Timers count', type: 'string', default: 'rounds', options: ['rounds', 'seconds'], help: '"rounds" (the GM advances rounds) or "seconds" (real time).' },
     { key: 'realtimeRoundSeconds', label: 'Seconds per round in real-time mode', type: 'number', default: 6, help: 'A 5e round is 6 seconds.' },
@@ -235,8 +236,8 @@ export const dnd5eLocks: Ruleset = {
     const level = getSetting<number>(dnd5eLocks, encounter, 'partyLevel');
     return { count: sev.d10[levelBand(level)], die: 10, saveDc: sev.saveDc };
   },
-  /** Picks carried. Homebrew: a set of thieves' tools holds a handful of usable picks. */
-  maxCp: (_mod, prof) => Math.max(1, 3 + prof),
+  /** Picks carried when pick breakage is on. Homebrew: a set of thieves' tools holds 5; the GM can change it per picker. */
+  maxCp: () => 5,
   connections: {
     basic: { label: "Thieves' tools, by hand", crash: "Out of picks: new thieves' tools needed." },
     shallow: { label: 'Mage Hand at range', crash: 'The hand vanishes; recast it to continue.' },

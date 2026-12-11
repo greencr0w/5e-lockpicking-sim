@@ -1,5 +1,5 @@
 import { getNode } from './encounter';
-import { attemptBlock, canRootOpen, canSearch, daemonActive, guardedIds, nodeState } from './session';
+import { attemptBlock, canRootOpen, canSearch, daemonActive, guardedIds, nodeState, pickBreakageOn } from './session';
 import { getSetting } from './ruleset';
 import type { Ruleset, SituationModifier } from './ruleset';
 import { isCountermeasure } from './types';
@@ -63,6 +63,8 @@ export interface View {
   failures: number;
   failureThreshold: number;
   showDcs: boolean;
+  /** Lock games: picks can break, so show the picks counter. */
+  pickBreakage?: boolean;
   root: boolean;
   rank: 'visitor' | 'member';
   daemonActive: boolean;
@@ -169,6 +171,7 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     failures: session.failures,
     failureThreshold: enc.failureThreshold,
     showDcs,
+    pickBreakage: pickBreakageOn(ruleset, enc),
     root: session.root,
     rank: session.rank,
     daemonActive: daemonActive(enc, session),

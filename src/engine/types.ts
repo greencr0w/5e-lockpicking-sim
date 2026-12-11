@@ -206,6 +206,10 @@ export interface HackerState {
   feedback: boolean;
   feedbackDc: number;
   status: HackerStatus;
+  /** Lock games: rogue Reliable Talent (a d20 below 10 counts as 10 on proficient checks). */
+  reliableTalent?: boolean;
+  /** Lock games: passive Wisdom (Perception). Hidden traps at or below it are spotted without a search. */
+  passivePerception?: number;
 }
 
 export interface ThreatState {

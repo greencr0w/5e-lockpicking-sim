@@ -45,7 +45,7 @@ export type Action =
   | { type: 'gmSetRoot'; root: boolean }
   | { type: 'gmConnection'; connection: ConnectionType }
   | { type: 'gmAddHacker'; name: string; intMod?: number; proficiency?: number }
-  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback'>> }
+  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception'>> }
   | { type: 'gmRemoveHacker'; hackerId: string }
   | { type: 'gmReconnect'; hackerId: string }
   | { type: 'gmNote'; text: string; gmOnly?: boolean }
@@ -108,16 +108,25 @@ function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext): Check
 
 /** Applies one action. Throws ActionError (or Error from the rules) when it can't happen. */
 export function applyAction(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
+  // Lock games: passive Perception gets a look after every action.
+  return S.passiveSpot(enc, applyOne(enc, session, rs, action, ctx), rs);
+}
+
+function applyOne(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
   if (!allowed(ctx.role, action)) throw new ActionError(ctx.role === 'spectator' ? 'Spectators can only watch' : 'Only the GM can do that');
   if (ctx.role === 'hacker' && (!ctx.actor || !session.hackers[ctx.actor])) throw new ActionError('You are not a hacker in this session');
   const o = { rng: ctx.rng, now: ctx.now ?? Date.now() };
   const actor = ctx.actor;
   const c = (check: CheckInput) => prepareCheck(rs, check, ctx);
   switch (action.type) {
-    case 'hack':
-      return S.spendTime(enc, S.attemptHack(enc, session, rs, action.nodeId, c(action.check), o).session, rs, o);
+    case 'hack': {
+      const ck = S.applyReliableTalent(session, rs, c(action.check));
+      S.assertHasPicks(enc, session, rs, action.nodeId, ck.actor);
+      const out = S.attemptHack(enc, session, rs, action.nodeId, ck, o);
+      return S.spendTime(enc, S.afterPick(enc, out.session, rs, action.nodeId, out.result, ck.actor), rs, o);
+    }
     case 'searchTraps':
-      return S.spendTime(enc, S.searchTraps(enc, session, rs, action.nodeId, c(action.check)).session, rs, o);
+      return S.spendTime(enc, S.searchTraps(enc, session, rs, action.nodeId, S.applyReliableTalent(session, rs, c(action.check))).session, rs, o);
     case 'force':
       return S.spendTime(enc, S.forceOpen(enc, session, rs, action.nodeId, c(action.check), o).session, rs, o);
     case 'knock':

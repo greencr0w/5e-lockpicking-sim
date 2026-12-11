@@ -220,3 +220,48 @@ describe('lockcraft actions', () => {
     expect(s.nodes[needle.node.id]?.disarmed).toBeFalsy();
   });
 });
+
+describe('picks, Reliable Talent and passive Perception', () => {
+  const ck = (n: number) => ({ total: n, mode: 'normal' as const });
+  function setup(settings: Record<string, number | boolean | string> = {}) {
+    let enc = { ...createEncounter(rs), settings: { roundsPerAttempt: 0, ...settings } } as Encounter;
+    const pin = addNode(enc, 'directory', { tier: 2, name: 'Pin', visibleAtStart: true });
+    enc = pin.encounter;
+    const needle = addNode(enc, 'feedback', { tier: 1, name: 'Needle', guards: [pin.node.id] });
+    enc = needle.encounter;
+    const s = startSession(enc, rs);
+    const actor = Object.keys(s.hackers)[0]!;
+    return { enc, pin: pin.node, needle: needle.node, s, actor };
+  }
+
+  it('snaps a pick on a fail by 5 only when pick breakage is on, and stops picking at zero', () => {
+    const off = setup();
+    const a = applyAction(off.enc, off.s, rs, { type: 'hack', nodeId: off.pin.id, check: { ...ck(1), actor: off.actor } }, { role: 'gm' });
+    expect(a.hackers[off.actor]!.cp).toBe(5);
+
+    const on = setup({ pickBreakage: true });
+    let s = on.s;
+    s = applyAction(on.enc, s, rs, { type: 'hack', nodeId: on.pin.id, check: { ...ck(11), actor: on.actor } }, { role: 'gm' });
+    expect(s.hackers[on.actor]!.cp).toBe(5); // failed by 4: no snap
+    for (let i = 0; i < 5; i++) s = applyAction(on.enc, s, rs, { type: 'hack', nodeId: on.pin.id, check: { ...ck(1), actor: on.actor } }, { role: 'gm' });
+    expect(s.hackers[on.actor]!.cp).toBe(0);
+    expect(s.log.some((l) => /SNAP/.test(l.text))).toBe(true);
+    expect(() => applyAction(on.enc, s, rs, { type: 'hack', nodeId: on.pin.id, check: { ...ck(30), actor: on.actor } }, { role: 'gm' })).toThrow(/no picks left/);
+  });
+
+  it('Reliable Talent lifts a low d20 to 10 on rolled checks', () => {
+    const { enc, pin, s, actor } = setup();
+    const rt = applyAction(enc, s, rs, { type: 'gmUpdateHacker', hackerId: actor, patch: { reliableTalent: true } }, { role: 'gm' });
+    // rolled a 3 with +5: 8 fails DC 15 normally, but counts as 10 + 5 = 15
+    const out = applyAction(enc, rt, rs, { type: 'hack', nodeId: pin.id, check: { total: 8, dice: [3], bonus: 5, mode: 'normal', actor } }, { role: 'gm' });
+    expect(out.nodes[pin.id]?.unlocked).toBe(true);
+  });
+
+  it('passive Perception spots a hidden trap without a search', () => {
+    const { enc, needle, s, actor } = setup();
+    const low = applyAction(enc, s, rs, { type: 'gmUpdateHacker', hackerId: actor, patch: { passivePerception: 9 } }, { role: 'gm' });
+    expect(low.nodes[needle.id]?.discovered).toBeFalsy();
+    const high = applyAction(enc, s, rs, { type: 'gmUpdateHacker', hackerId: actor, patch: { passivePerception: 10 } }, { role: 'gm' });
+    expect(high.nodes[needle.id]?.discovered).toBe(true);
+  });
+});

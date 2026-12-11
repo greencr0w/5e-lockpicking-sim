@@ -4,6 +4,7 @@ import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, View
 import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
+import { LockFace } from '../components/LockFace';
 import { TerminalLog } from '../components/TerminalLog';
 import type { Controller } from '../controller';
 import { Icon, iconFor } from '../icons';
@@ -55,6 +56,7 @@ export function Console({
 }) {
   const { view, gm, dispatch } = ctl;
   const [selected, setSelected] = useState<string | null>(null);
+  const [face, setFace] = useState(!gm);
   const [flash, setFlash] = useState<{ id: string; kind: 'success' | 'failure' } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -189,7 +191,17 @@ export function Console({
       )}
 
       <div className="split">
-        <NetworkMap items={items} selectedId={selected} onSelect={setSelected} />
+        <div className="stage">
+          <div className="stage__tabs" role="tablist" aria-label="Lock display">
+            <button role="tab" aria-selected={face} className={`stage__tab ${face ? 'on' : ''}`} onClick={() => setFace(true)}>
+              Lock face
+            </button>
+            <button role="tab" aria-selected={!face} className={`stage__tab ${!face ? 'on' : ''}`} onClick={() => setFace(false)}>
+              Map
+            </button>
+          </div>
+          {face ? <LockFace view={view} gm={gm} selectedId={selected} onSelect={setSelected} /> : <NetworkMap items={items} selectedId={selected} onSelect={setSelected} />}
+        </div>
         <aside className="side">
           <div className="inspector">
             {!ctl.fixedActor && view.hackers.length > 1 && (
@@ -708,7 +720,7 @@ function Hackers({
   gm: boolean;
   ruleset: Ruleset;
   onAdd(): void;
-  onUpdate(id: string, p: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback'>>): void;
+  onUpdate(id: string, p: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception'>>): void;
   onRemove(id: string): void;
   onReconnect(id: string): void;
 }) {
@@ -719,8 +731,8 @@ function Hackers({
       </summary>
       <div className="hackers">
         {view.hackers.map((h) => {
-          // Picks only matter once something has ruined some (a guardian run in the app). Pick breakage comes in phase 4.
-          const showPicks = h.cp < h.maxCp;
+          // Picks only matter with pick breakage on, or once a guardian has ruined some.
+          const showPicks = view.pickBreakage === true || h.cp < h.maxCp;
           const pct = h.maxCp ? (h.cp / h.maxCp) * 100 : 0;
           return (
             <div key={h.id} className="hacker">
@@ -732,6 +744,8 @@ function Hackers({
                 )}
                 <span className={h.status === 'connected' ? 'hint' : 'chip chip--danger'}>{h.status === 'connected' ? 'at the lock' : 'stepped away'}</span>
                 {h.feedback && <span className="chip chip--warn">POISONED</span>}
+                {h.reliableTalent && <span className="chip" title="Reliable Talent">RT</span>}
+                {view.pickBreakage && h.cp === 0 && <span className="chip chip--danger">NO PICKS</span>}
               </div>
               {showPicks && (
                 <div className={`cpbar ${h.cp === 0 ? 'zero' : pct <= 50 ? 'low' : ''}`} title={`Picks ${h.cp}/${h.maxCp}`}>
@@ -748,6 +762,12 @@ function Hackers({
                       Picks <input type="number" value={h.cp} onChange={(e) => onUpdate(h.id, { cp: Number(e.target.value) || 0 })} />
                     </label>
                   )}
+                  <label title="Passive Wisdom (Perception). Hidden traps at or below it are spotted without a search.">
+                    Passive Perc. <input type="number" value={h.passivePerception ?? ''} placeholder="—" onChange={(e) => onUpdate(h.id, { passivePerception: e.target.value === '' ? 0 : Number(e.target.value) || 0 })} />
+                  </label>
+                  <label className="check" title="Rogue 11+: on picking and searching, a d20 below 10 counts as 10 (when the app rolls).">
+                    <input type="checkbox" checked={h.reliableTalent === true} onChange={(e) => onUpdate(h.id, { reliableTalent: e.target.checked })} /> Reliable Talent
+                  </label>
                   {h.feedback && (
                     <button className="btn" onClick={() => onUpdate(h.id, { feedback: false })}>
                       Cure poison
