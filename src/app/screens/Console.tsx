@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { play, playFor } from '../sound';
 import { fxFor, trigger } from '../fx';
-import { PUZZLE_KINDS, TOOL_QUALITY, isCountermeasure } from '../../engine';
+import { PUZZLE_KINDS, TOOL_QUALITY, isCountermeasure, pickBonus } from '../../engine';
 import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
 import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
@@ -719,6 +719,7 @@ function NodePanel({
             modifiers={node.type === 'skill' || node.puzzle?.mode === 'hints' ? undefined : modifiers}
             feedback={hacker?.feedback}
             preset={node.puzzle ? undefined : view.autoModifiers}
+            suggestedBonus={node.puzzle?.mode !== 'hints' && checkLabel(ruleset, node, skill) === ruleset.checks.hack ? pickBonus(hacker) : null}
           />
         </>
       )}
@@ -897,7 +898,7 @@ function Hackers({
   gm: boolean;
   ruleset: Ruleset;
   onAdd(): void;
-  onUpdate(id: string, p: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>>): void;
+  onUpdate(id: string, p: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools' | 'dexMod' | 'toolProf'>>): void;
   onRemove(id: string): void;
   onReconnect(id: string): void;
 }) {
@@ -922,6 +923,12 @@ function Hackers({
                 <span className={h.status === 'connected' ? 'hint' : 'chip chip--danger'}>{h.status === 'connected' ? 'at the lock' : 'stepped away'}</span>
                 {h.feedback && <span className="chip chip--warn">POISONED</span>}
                 {h.reliableTalent && <span className="chip" title="Reliable Talent">RT</span>}
+                {pickBonus(h) && (
+                  <span className="chip" title={`Thieves' tools: ${pickBonus(h)!.note}`}>
+                    Pick {pickBonus(h)!.value >= 0 ? '+' : ''}
+                    {pickBonus(h)!.value}
+                  </span>
+                )}
                 {h.tools && h.tools !== 'standard' && (
                   <span className={`chip ${(TOOL_QUALITY.find((t) => t.id === h.tools)?.bonus ?? 0) < 0 ? 'chip--warn' : ''}`} title={TOOL_QUALITY.find((t) => t.id === h.tools)?.help}>
                     {TOOL_QUALITY.find((t) => t.id === h.tools)?.label}
@@ -944,6 +951,20 @@ function Hackers({
                       Picks <input type="number" value={h.cp} onChange={(e) => onUpdate(h.id, { cp: Number(e.target.value) || 0 })} />
                     </label>
                   )}
+                  <label title="Dexterity modifier. With it set, pick checks fill in Dex + proficiency as the bonus. Leave blank to type bonuses by hand.">
+                    Dex mod <input type="number" value={h.dexMod ?? ''} placeholder="—" onChange={(e) => onUpdate(h.id, { dexMod: e.target.value === '' ? null : Number(e.target.value) || 0 })} />
+                  </label>
+                  <label title="Proficiency bonus (+2 at levels 1-4, +3 at 5-8, +4 at 9-12, +5 at 13-16, +6 at 17-20).">
+                    Prof. bonus <input type="number" value={h.proficiency} onChange={(e) => onUpdate(h.id, { proficiency: Number(e.target.value) || 0 })} />
+                  </label>
+                  <label title="Thieves' tools proficiency. Expertise (rogues, some feats) doubles the proficiency bonus.">
+                    Thieves' tools{' '}
+                    <select value={h.toolProf ?? 'proficient'} onChange={(e) => onUpdate(h.id, { toolProf: e.target.value as HackerState['toolProf'] })}>
+                      <option value="none">Not proficient</option>
+                      <option value="proficient">Proficient</option>
+                      <option value="expertise">Expertise</option>
+                    </select>
+                  </label>
                   <label title="Passive Wisdom (Perception). Hidden traps at or below it are spotted without a search.">
                     Passive Perc. <input type="number" value={h.passivePerception ?? ''} placeholder="—" onChange={(e) => onUpdate(h.id, { passivePerception: e.target.value === '' ? 0 : Number(e.target.value) || 0 })} />
                   </label>

@@ -993,7 +993,7 @@ export function gmUpdateHacker(
   session: Session,
   rs: Ruleset,
   id: string,
-  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>>,
+  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools' | 'dexMod' | 'toolProf'>>,
 ): Session {
   const s = clone(session);
   const h = s.hackers[id];
@@ -1692,4 +1692,19 @@ export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Se
   found.push(...cascadeDiscover(enc, s, entryNode(enc).id));
   logDiscovered(s, rs, found);
   return s;
+}
+
+/**
+ * The lockpicker's thieves' tools bonus from their sheet: Dexterity modifier plus
+ * proficiency bonus (twice it with expertise). Null when no Dexterity is set.
+ * Tool quality is added separately by the engine.
+ */
+export function pickBonus(h: HackerState | undefined): { value: number; note: string } | null {
+  if (!h || typeof h.dexMod !== 'number') return null;
+  const prof = h.toolProf ?? 'proficient';
+  const mult = prof === 'expertise' ? 2 : prof === 'proficient' ? 1 : 0;
+  const p = (h.proficiency ?? 0) * mult;
+  const sign = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
+  const note = `Dex ${sign(h.dexMod)}${mult ? `, ${prof === 'expertise' ? 'expertise' : 'proficiency'} ${sign(p)}` : ', not proficient'}`;
+  return { value: h.dexMod + p, note };
 }

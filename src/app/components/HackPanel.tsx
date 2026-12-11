@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { rollDice } from '../../engine';
 import type { CheckInput, Ruleset, RollMode, SituationModifier } from '../../engine';
 
@@ -28,6 +28,7 @@ export function CheckForm({
   preset,
   submitLabel,
   children,
+  suggestedBonus,
 }: {
   ruleset: Ruleset;
   title: string;
@@ -43,6 +44,8 @@ export function CheckForm({
   preset?: string[];
   submitLabel?: string;
   children?: React.ReactNode;
+  /** The picker's bonus from their sheet (Dex + proficiency). Fills the bonus box; it can still be changed. */
+  suggestedBonus?: { value: number; note: string } | null;
 }) {
   const [manual, setManual] = useState<RollMode>('normal');
   const [how, setHow] = useState<'roll' | 'total'>('roll');
@@ -63,6 +66,10 @@ export function CheckForm({
       /* private mode: just don't remember */
     }
   };
+  const suggested = suggestedBonus?.value;
+  useEffect(() => {
+    if (suggested !== undefined) setBonusRaw(String(suggested));
+  }, [suggested]);
   const [typed, setTyped] = useState('');
   const [ticked, setTicked] = useState<string[]>(() => [
     ...(feedback && modifiers?.some((m) => m.id === 'feedback') ? ['feedback'] : []),
@@ -173,6 +180,20 @@ export function CheckForm({
           {secret ? 'Attempt' : submitLabel ?? (how === 'roll' ? (mode === 'normal' ? 'Roll 1d20' : `Roll 2d20 (${mode})`) : 'Submit')}
         </button>
       </div>
+      {suggestedBonus && (secret || how === 'roll') && (
+        <p className="hint">
+          Bonus from the sheet: {suggestedBonus.note}
+          {String(suggestedBonus.value) !== bonus && (
+            <>
+              {' '}
+              <button type="button" className="link" onClick={() => setBonusRaw(String(suggestedBonus.value))}>
+                use {suggestedBonus.value >= 0 ? '+' : ''}
+                {suggestedBonus.value}
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {last && <p className="hint">{last}</p>}
     </form>
   );

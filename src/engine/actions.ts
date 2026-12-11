@@ -50,7 +50,7 @@ export type Action =
   | { type: 'gmSetRoot'; root: boolean }
   | { type: 'gmConnection'; connection: ConnectionType }
   | { type: 'gmAddHacker'; name: string; intMod?: number; proficiency?: number }
-  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>> }
+  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools' | 'dexMod' | 'toolProf'>> }
   | { type: 'gmRemoveHacker'; hackerId: string }
   | { type: 'gmReconnect'; hackerId: string }
   | { type: 'gmNote'; text: string; gmOnly?: boolean }

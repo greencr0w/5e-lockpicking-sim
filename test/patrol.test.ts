@@ -140,3 +140,16 @@ describe('an open lock is open', () => {
     expect(buildView(enc, s, rs).nodes.find((n) => n.id === ids.patrol)?.block).toBe('patrol');
   });
 });
+
+describe('Dex and thieves\' tools proficiency', () => {
+  it('works out the pick bonus from the sheet', async () => {
+    const { pickBonus } = await import('../src/engine');
+    const { enc, s } = lock();
+    expect(pickBonus(s.hackers.h1)).toBeNull();
+    const set = (patch: object) => applyAction(enc, s, rs, { type: 'gmUpdateHacker', hackerId: 'h1', patch }, gm).hackers.h1;
+    expect(pickBonus(set({ dexMod: 3 }))?.value).toBe(5);
+    expect(pickBonus(set({ dexMod: 3, toolProf: 'expertise', proficiency: 3 }))).toEqual({ value: 9, note: 'Dex +3, expertise +6' });
+    expect(pickBonus(set({ dexMod: 2, toolProf: 'none' }))?.value).toBe(2);
+    expect(pickBonus(set({ dexMod: null }))).toBeNull();
+  });
+});

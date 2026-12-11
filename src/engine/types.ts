@@ -250,6 +250,10 @@ export interface HackerState {
   passivePerception?: number;
   /** Lock games: the picks this lockpicker carries. Missing means standard thieves' tools. */
   tools?: ToolQuality;
+  /** Lock games: Dexterity modifier. When set, pick checks fill in Dex + proficiency as the bonus. */
+  dexMod?: number | null;
+  /** Lock games: thieves' tools proficiency. Expertise doubles the proficiency bonus (`proficiency`). */
+  toolProf?: 'none' | 'proficient' | 'expertise';
 }
 
 export type ToolQuality = 'standard' | 'masterwork' | 'dwarven' | 'bent' | 'improvised';
