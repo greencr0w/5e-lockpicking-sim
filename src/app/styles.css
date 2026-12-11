@@ -355,3 +355,53 @@ h1.glow::after { content: ''; display: block; height: 6px; margin-top: 0.3rem; b
 /* Dim hidden or ruined parts without letting the chains show through the plate */
 .net-node.is-hidden, .net-node.tone-dead { opacity: 1; }
 .net-node.is-hidden > *, .net-node.tone-dead > * { opacity: 0.45; }
+
+/* ---- Lockcraft feel ---- */
+/* Open parts catch the lamplight: brass edge and a brighter emblem */
+.net-node.is-open:not(.net-node--entry) { border-top-color: #b08a5a; }
+.net-node.is-open:not(.net-node--entry) .net-node__icon { color: #e8c48a; filter: drop-shadow(0 0 4px rgba(224, 149, 47, 0.35)); }
+/* A pickable part flickers like it is under a candle */
+.net-node.is-hackable { animation: candle-glow 3.2s ease-in-out infinite; }
+@keyframes candle-glow {
+  0%, 100% { box-shadow: 0 0 0 1px #000, 0 0 12px rgba(224, 149, 47, 0.22), 0 4px 8px rgba(0, 0, 0, 0.7); }
+  45% { box-shadow: 0 0 0 1px #000, 0 0 18px rgba(224, 149, 47, 0.38), 0 4px 8px rgba(0, 0, 0, 0.7); }
+  70% { box-shadow: 0 0 0 1px #000, 0 0 10px rgba(224, 149, 47, 0.18), 0 4px 8px rgba(0, 0, 0, 0.7); }
+}
+/* A set pin drops into place with a click; a fumble makes the plate jolt as the pick slips */
+.flash-success .net-node__icon { animation: pin-drop 0.55s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes pin-drop { 0% { transform: translateY(-10px); } 60% { transform: translateY(2px); } 100% { transform: translateY(0); } }
+.flash-failure { animation: flash-bad 0.9s, pick-slip 0.4s; }
+@keyframes pick-slip { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-4px) rotate(-1deg); } 40% { transform: translateX(4px) rotate(1deg); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
+
+/* Alerts are notices nailed up on the beam: parchment, iron nails, red ink */
+.alert {
+  color: #4a0f0a; border: 0; padding: 0.55rem 0.9rem;
+  background-image:
+    radial-gradient(circle at 50% 50%, #9a8160 0 1.5px, #2a2018 2.5px, transparent 3px),
+    radial-gradient(circle at 50% 50%, #9a8160 0 1.5px, #2a2018 2.5px, transparent 3px),
+    radial-gradient(ellipse at 30% 20%, #e6d3a8 0%, #cdb383 70%, #a98d5e 100%);
+  background-size: 10px 10px, 10px 10px, auto;
+  background-position: 6px 6px, calc(100% - 6px) 6px, 0 0;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 18px rgba(90, 60, 25, 0.5), 0 3px 8px rgba(0, 0, 0, 0.7);
+  font-family: var(--chronicle); font-size: 1.05rem;
+}
+.alert--danger, .alert--warn { background-color: transparent; }
+.alert--warn { color: #4a2e08; }
+.alert strong { color: #7a1a10; letter-spacing: 0.08em; }
+.alert--warn strong { color: #6b4210; }
+.alert .clock { color: #7a1a10; }
+.alert details summary { cursor: pointer; }
+.alert .btn { color: var(--ink); }
+.alert .hint { color: #5a4630; }
+
+/* Lockcraft actions under a part */
+.lockcraft { border-top: 1px solid var(--iron); padding-top: 0.3rem; }
+.lockcraft details { margin: 0.15rem 0; }
+.lockcraft summary { cursor: pointer; font-family: var(--mono); font-weight: 600; font-size: 0.85rem; color: var(--bronze); letter-spacing: 0.04em; list-style: none; }
+.lockcraft summary::-webkit-details-marker { display: none; }
+.lockcraft summary::before { content: '⚒'; margin-right: 0.45em; }
+
+/* New chronicle lines are inked in */
+.terminal__line { animation: ink-in 0.8s ease-out; }
+@keyframes ink-in { from { opacity: 0; filter: blur(1.5px); } to { opacity: 1; filter: none; } }

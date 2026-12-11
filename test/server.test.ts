@@ -124,7 +124,7 @@ describe('online play server', () => {
     await a.next((m) => m.t === 'state' && m.secretRolls);
     a.send({ t: 'act', action: { type: 'hack', nodeId: ids.dir, check: { total: 99, mode: 'normal', bonus: -20 } } });
     const after = await b.next((m) => m.t === 'state' && m.view.log.some((l: Msg) => /dir (sets|won)/.test(l.text)));
-    const last = after.view.log.at(-1);
+    const last = [...after.view.log].reverse().find((l: Msg) => /dir (sets|won)/.test(l.text));
     expect(last.text).toMatch(/^(CLICK: dir sets|dir won.t give)\.$/);
     a.send({ t: 'act', action: { type: 'gmSetRoot', root: true }, id: 3 });
     expect((await a.next((m) => m.t === 'error')).message).toMatch(/Only the GM/);

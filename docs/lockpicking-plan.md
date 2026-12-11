@@ -82,3 +82,22 @@ Sources: [SRD 5.1 Traps](https://dnd-srd-sphinx.readthedocs.io/en/latest/traps.h
 
 - ~~Breakable picks, or plain 5e retries?~~ Decided 2026-12-10: a GM setting, off by default (plain 5e retries). When on, failing by 5 or more breaks a pick. Built in phase 4.
 - Esper Genesis lock variant (Infiltration Tools) wanted too?
+
+## Thematic review (2026-12-11)
+
+How each mechanic reads at the table now, and what is left.
+
+| Mechanic | Medieval meaning | Status |
+| --- | --- | --- |
+| Pin / ward / bolt | Set each pin with thieves' tools; wards add +2; the bolt can wait for every pin (`requires`) | Done |
+| Each attempt | Picking is an action: every try (pick, search, force) moves round timers on 1 round (setting) | Done |
+| Find, then disarm | "Search for traps" (Perception or Investigation vs the trap's DC) reveals hidden traps on a part; then disarm with thieves' tools | Done |
+| Forcing | Strength (Athletics) vs the part's DC; loud: alarms ring, the patrol sets out | Done |
+| Knock | Opens a part outright, ignoring unset pins; suppresses an Arcane Lock first; loud | Done |
+| Dispel Magic / Detect Magic | Ends Arcane Locks and magical traps; Detect Magic finds them | Done |
+| False set | A narrow success only feels set; Investigation to notice | Done (wording) |
+| Poison needle, blades, acid, jam, patrol, bell | 5e traps with SRD numbers | Done (wording) |
+| Guardians | Fought in normal 5e combat; app tracks HP | Done (default) |
+| Picks | Only matter with pick breakage (GM setting, off by default) | Phase 4 |
+| Reliable Talent, passive Perception | Rogue 11+ minimum 10; passive Perception spots traps without a search | Not yet |
+| Lock face view for players | Pins shown set / unset / false-set, bolt at the end | Phase 3 |

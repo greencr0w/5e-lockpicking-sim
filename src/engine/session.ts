@@ -1053,3 +1053,109 @@ export function reconcileSession(enc: Encounter, session: Session, rs?: Ruleset)
   s.nodes[e.id] = { discovered: true, unlocked: true };
   return s;
 }
+
+// ---------------------------------------------------------------- lockcraft (5e Lockpicking Sim)
+// Lock-game actions. Kept in one block so the rest of this file stays in step with sfhs-public.
+
+/** Every armed alarm and patrol that has not gone off yet hears the noise. */
+function makeNoise(enc: Encounter, s: Session, rs: Ruleset, actor: string | undefined, opts: Opts) {
+  for (const t of enc.nodes) {
+    if ((t.type === 'alarm' || t.type === 'trace') && isLive(s, t) && !nodeState(s, t.id).fired) fireTrap(enc, s, rs, t, actor, opts);
+  }
+}
+
+/**
+ * Search a part for traps: Wisdom (Perception) or Intelligence (Investigation).
+ * Finds every live, unfound trap guarding it whose DC the check meets.
+ */
+export function searchTraps(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput): { session: Session; found: NetNode[] } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
+  const s = clone(session);
+  const found = trapsGuarding(enc, s, nodeId).filter(
+    (t) => !nodeState(s, t.id).discovered && check.total >= rs.nodeDc(t, { encounter: enc, session: s }),
+  );
+  for (const t of found) st(s, t).discovered = true;
+  if (found.length) pushLog(s, 'warning', 'traps-found', `You find a trap on ${node.name}: ${found.map((t) => t.name).join(', ')}.`, { nodeId });
+  else pushLog(s, 'info', 'traps-none', `You search ${node.name} and find no traps.`, { nodeId });
+  return { session: s, found };
+}
+
+/**
+ * Force a part with Strength (Athletics) against its DC. Loud either way:
+ * every unsprung alarm rings and any patrol starts on its way.
+ */
+export function forceOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput, opts: Opts = {}): { session: Session; result: CheckResult } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (isCountermeasure(node.type) || node.type === 'threat') throw new Error('Traps and guardians cannot be forced');
+  const block = attemptBlock(enc, session, nodeId, check.actor);
+  if (block && block !== 'requires-open') throw new Error(`Cannot force ${node.name}: ${block}`);
+  const s = clone(session);
+  const result = rs.resolveCheck(check, checkDc(enc, s, rs, node, check));
+  if (result.success) {
+    pushLog(s, 'success', 'forced', `CRACK: ${node.name} gives way to brute force. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `CRACK: ${node.name} gives way to brute force.`;
+    logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  } else {
+    recordFailure(s, check.actor);
+    pushLog(s, 'failure', 'force-failed', `${node.name} holds against the bar. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `${node.name} holds against the bar.`;
+  }
+  pushLog(s, 'warning', 'noise', 'The noise carries through the halls.', { nodeId });
+  makeNoise(enc, s, rs, check.actor, opts);
+  return { session: s, result };
+}
+
+/**
+ * The Knock spell. While an Arcane Lock is active it only suppresses the Arcane Lock.
+ * Otherwise it opens the chosen part outright, ignoring pins still unset. Its knock
+ * is heard 300 feet away.
+ */
+export function castKnock(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, actor?: string, opts: Opts = {}): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
+  if (isCountermeasure(node.type) || node.type === 'threat') throw new Error('Knock only opens locks');
+  const s = clone(session);
+  pushLog(s, 'warning', 'knock', `KNOCK: a loud knock rings out from ${node.name}, audible 300 feet away.`, { nodeId });
+  const arcane = enc.nodes.filter((n) => n.type === 'security' && !isOpen(s, n.id) && !nodeState(s, n.id).disarmed);
+  if (arcane.length) {
+    for (const a of arcane) logDiscovered(s, rs, onUnlock(enc, s, rs, a));
+    pushLog(s, 'info', 'knock-arcane', 'The Arcane Lock is suppressed for 10 minutes instead; the lock itself stays shut.', { nodeId });
+  } else if (!isOpen(s, nodeId)) {
+    logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  }
+  makeNoise(enc, s, rs, actor, opts);
+  return s;
+}
+
+/** Dispel Magic on a part: ends an Arcane Lock or a magical trap. Anything else is unaffected. */
+export function castDispel(enc: Encounter, session: Session, rs: Ruleset, nodeId: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
+  const s = clone(session);
+  if (!isMagical(node) || isOpen(s, nodeId) || nodeState(s, nodeId).disarmed) {
+    pushLog(s, 'info', 'dispel-nothing', `Dispel Magic: nothing on ${node.name} to dispel.`, { nodeId });
+    return s;
+  }
+  pushLog(s, 'success', 'dispel', `Dispel Magic: the magic on ${node.name} unravels.`, { nodeId });
+  logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  return s;
+}
+
+/** Rounds that each lock action uses, from the ruleset's optional roundsPerAttempt setting. */
+export function roundsPerAttempt(rs: Ruleset, enc: Encounter): number {
+  if (!rs.settings.some((d) => d.key === 'roundsPerAttempt')) return 0;
+  return Math.max(0, Math.floor(setting<number>(rs, enc, 'roundsPerAttempt')));
+}
+
+/** Lets time pass after a lock action, so patrols and acid keep pressure on retries. */
+export function spendTime(enc: Encounter, session: Session, rs: Ruleset, opts: Opts = {}): Session {
+  const n = timeMode(rs, enc) === 'rounds' ? roundsPerAttempt(rs, enc) : 0;
+  let s = session;
+  for (let i = 0; i < n; i++) s = nextRound(enc, s, rs, opts);
+  return s;
+}

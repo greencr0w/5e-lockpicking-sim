@@ -20,6 +20,10 @@ export type Action =
   | { type: 'threatHelp'; nodeId: string }
   | { type: 'search'; term: string }
   | { type: 'detectMagic' }
+  | { type: 'searchTraps'; nodeId: string; check: CheckInput }
+  | { type: 'force'; nodeId: string; check: CheckInput }
+  | { type: 'knock'; nodeId: string }
+  | { type: 'dispel'; nodeId: string }
   | { type: 'lockoutBypass'; check: CheckInput }
   | { type: 'traceFight'; check: CheckInput }
   | { type: 'disconnect' }
@@ -57,6 +61,10 @@ export const HACKER_ACTIONS = new Set<Action['type']>([
   'threatHelp',
   'search',
   'detectMagic',
+  'searchTraps',
+  'force',
+  'knock',
+  'dispel',
   'lockoutBypass',
   'traceFight',
   'disconnect',
@@ -107,7 +115,15 @@ export function applyAction(enc: Encounter, session: Session, rs: Ruleset, actio
   const c = (check: CheckInput) => prepareCheck(rs, check, ctx);
   switch (action.type) {
     case 'hack':
-      return S.attemptHack(enc, session, rs, action.nodeId, c(action.check), o).session;
+      return S.spendTime(enc, S.attemptHack(enc, session, rs, action.nodeId, c(action.check), o).session, rs, o);
+    case 'searchTraps':
+      return S.spendTime(enc, S.searchTraps(enc, session, rs, action.nodeId, c(action.check)).session, rs, o);
+    case 'force':
+      return S.spendTime(enc, S.forceOpen(enc, session, rs, action.nodeId, c(action.check), o).session, rs, o);
+    case 'knock':
+      return S.castKnock(enc, session, rs, action.nodeId, actor, o);
+    case 'dispel':
+      return S.castDispel(enc, session, rs, action.nodeId);
     case 'password':
       return S.enterPassword(enc, session, rs, action.nodeId, String(action.text ?? ''), actor);
     case 'rootOpen':

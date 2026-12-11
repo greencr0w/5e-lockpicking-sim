@@ -96,6 +96,7 @@ export const dnd5eLocks: Ruleset = {
     { key: 'firewallBonus', label: 'Ward or spool pin DC bonus', type: 'number', default: 2, help: 'Added to the lock DC of ward and spool pin parts. Not added to a custom DC.' },
     { key: 'securityBonus', label: 'Arcane Lock DC bonus', type: 'number', default: 10, help: 'Added to every other DC while an Arcane Lock is active (the spell gives +10). Locks do not stack.' },
     { key: 'rootByOverkill', label: 'Rake it open', type: 'boolean', default: true, help: 'Beat any pin by 10 or more and the whole lock opens (Simple locks and up). Homebrew.' },
+    { key: 'roundsPerAttempt', label: 'Rounds each attempt takes', type: 'number', default: 1, help: 'Picking, searching for traps or forcing takes an action. Each try moves round-based timers (patrols, acid) on by this many rounds. 0 = only the GM moves time.' },
     { key: 'timeMode', label: 'Timers count', type: 'string', default: 'rounds', options: ['rounds', 'seconds'], help: '"rounds" (the GM advances rounds) or "seconds" (real time).' },
     { key: 'realtimeRoundSeconds', label: 'Seconds per round in real-time mode', type: 'number', default: 6, help: 'A 5e round is 6 seconds.' },
     { key: 'purgeWarningRounds', label: 'Acid vial: rounds before the contents are ruined', type: 'number', default: 1 },

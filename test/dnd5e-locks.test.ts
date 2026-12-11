@@ -146,3 +146,77 @@ describe('lock mechanics added in phase 2', () => {
     expect(() => startSession(enc, rs)).not.toThrow();
   });
 });
+
+describe('lockcraft actions', () => {
+  const t = (n: number) => ({ total: n, mode: 'normal' as const });
+  function lock() {
+    let enc = createEncounter(rs);
+    const pin = addNode(enc, 'directory', { tier: 2, name: 'Pin', visibleAtStart: true });
+    enc = pin.encounter;
+    const needle = addNode(enc, 'feedback', { tier: 1, name: 'Needle', guards: [pin.node.id] });
+    enc = needle.encounter;
+    const bell = addNode(enc, 'alarm', { tier: 1, name: 'Bell', variant: 'siren' });
+    enc = bell.encounter;
+    const patrol = addNode(enc, 'trace', { tier: 1, name: 'Watch', variant: 'located' });
+    enc = patrol.encounter;
+    return { enc, pin: pin.node, needle: needle.node, bell: bell.node, patrol: patrol.node };
+  }
+
+  it('finds a trap only when the search meets its DC', () => {
+    const { enc, pin, needle } = lock();
+    const s = startSession(enc, rs);
+    const miss = applyAction(enc, s, rs, { type: 'searchTraps', nodeId: pin.id, check: t(9) }, { role: 'gm' });
+    expect(miss.nodes[needle.id]?.discovered).toBeFalsy();
+    const hit = applyAction(enc, s, rs, { type: 'searchTraps', nodeId: pin.id, check: t(10) }, { role: 'gm' });
+    expect(hit.nodes[needle.id]?.discovered).toBe(true);
+  });
+
+  it('spends a round per attempt so patrols keep moving', () => {
+    const { enc, pin } = lock();
+    const s = startSession(enc, rs);
+    const next = applyAction(enc, s, rs, { type: 'hack', nodeId: pin.id, check: t(1) }, { role: 'gm' });
+    expect(next.round).toBe(s.round + 1);
+  });
+
+  it('forcing is loud: alarms ring and the patrol sets out, win or lose', () => {
+    const { enc, pin, bell, patrol } = lock();
+    const s = startSession(enc, rs);
+    const ok = applyAction(enc, s, rs, { type: 'force', nodeId: pin.id, check: t(20) }, { role: 'gm', rng: seededRng(3) });
+    expect(ok.nodes[pin.id]?.unlocked).toBe(true);
+    expect(ok.nodes[bell.id]?.fired).toBe(true);
+    expect(ok.trace?.nodeId).toBe(patrol.id);
+    const bad = applyAction(enc, s, rs, { type: 'force', nodeId: pin.id, check: t(2) }, { role: 'gm', rng: seededRng(3) });
+    expect(bad.nodes[pin.id]?.unlocked).toBeFalsy();
+    expect(bad.nodes[bell.id]?.fired).toBe(true);
+  });
+
+  it('Knock suppresses an Arcane Lock first, then opens the bolt outright', () => {
+    let enc = createEncounter(rs);
+    const al = addNode(enc, 'security', { tier: 2, name: 'Arcane Lock', visibleAtStart: true });
+    enc = al.encounter;
+    const p = addNode(enc, 'directory', { tier: 2, name: 'Pin' });
+    enc = p.encounter;
+    const bolt = addNode(enc, 'root', { tier: 2, name: 'Bolt', visibleAtStart: true, requires: [p.node.id] });
+    enc = bolt.encounter;
+    let s = startSession(enc, rs);
+    s = applyAction(enc, s, rs, { type: 'knock', nodeId: bolt.node.id }, { role: 'gm' });
+    expect(s.nodes[bolt.node.id]?.unlocked).toBeFalsy();
+    expect(s.nodes[al.node.id]?.unlocked).toBe(true);
+    s = applyAction(enc, s, rs, { type: 'knock', nodeId: bolt.node.id }, { role: 'gm' });
+    expect(s.nodes[bolt.node.id]?.unlocked).toBe(true);
+    expect(s.root).toBe(true);
+  });
+
+  it('Dispel Magic ends magical traps and the Arcane Lock, but not a mundane needle', () => {
+    let enc = createEncounter(rs);
+    const glyph = addNode(enc, 'shockgrid', { tier: 2, name: 'Glyph', magical: true, hidden: false, visibleAtStart: true });
+    enc = glyph.encounter;
+    const needle = addNode(enc, 'feedback', { tier: 2, name: 'Needle', hidden: false, visibleAtStart: true });
+    enc = needle.encounter;
+    let s = startSession(enc, rs);
+    s = applyAction(enc, s, rs, { type: 'dispel', nodeId: glyph.node.id }, { role: 'gm' });
+    s = applyAction(enc, s, rs, { type: 'dispel', nodeId: needle.node.id }, { role: 'gm' });
+    expect(s.nodes[glyph.node.id]?.disarmed).toBe(true);
+    expect(s.nodes[needle.node.id]?.disarmed).toBeFalsy();
+  });
+});

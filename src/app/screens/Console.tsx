@@ -15,7 +15,7 @@ const ABILITY: Record<string, string> = { Str: 'Strength', Dex: 'Dexterity', Con
 
 const BLOCK_TEXT: Record<string, string> = {
   'not-discovered': 'Players have not found this part yet.',
-  'parent-locked': 'Something in front of this part is still locked.',
+  'parent-locked': 'Other parts must be opened or set first.',
   'requires-open': 'Other parts must be open first.',
   'locked-out': 'The lock is jammed.',
   disconnected: 'This picker has stepped away from the lock.',
@@ -230,6 +230,10 @@ export function Console({
                   use: () => act({ type: 'useControl', nodeId: node.id }),
                   threat: (a) => check((c) => ({ type: 'threat', nodeId: node.id, act: a, check: c })),
                   help: () => act({ type: 'threatHelp', nodeId: node.id }),
+                  searchTraps: check((c) => ({ type: 'searchTraps', nodeId: node.id, check: c })),
+                  force: check((c) => ({ type: 'force', nodeId: node.id, check: c })),
+                  knock: () => act({ type: 'knock', nodeId: node.id }),
+                  dispel: () => act({ type: 'dispel', nodeId: node.id }),
                   gmUnlock: (unlocked) => act({ type: 'gmUnlock', nodeId: node.id, unlocked }),
                   gmDiscover: (discovered) => act({ type: 'gmDiscover', nodeId: node.id, discovered }),
                   gmFire: () => act({ type: 'gmFire', nodeId: node.id }),
@@ -447,6 +451,10 @@ interface NodeActions {
   use(): void;
   threat(a: ThreatAction): (c: CheckInput) => void;
   help(): void;
+  searchTraps(c: CheckInput): void;
+  force(c: CheckInput): void;
+  knock(): void;
+  dispel(): void;
   gmUnlock(u: boolean): void;
   gmDiscover(d: boolean): void;
   gmFire(): void;
@@ -542,6 +550,40 @@ function NodePanel({
         </>
       )}
 
+      {canAct && !node.unlocked && !node.erased && !node.destroyed && !isCountermeasure(node.type) && node.type !== 'threat' && node.type !== 'entry' && (
+        <div className="lockcraft">
+          <details>
+            <summary>Search for traps</summary>
+            <CheckForm ruleset={ruleset} title={`Search ${node.name} for traps`} check="Wisdom (Perception) or Intelligence (Investigation)" onSubmit={act.searchTraps} modifiers={modifiers} feedback={hacker?.feedback} />
+          </details>
+          <details>
+            <summary>Force it (loud)</summary>
+            <p className="hint">Brute force with a crowbar or a shoulder. Every alarm hears it, and any patrol starts on its way.</p>
+            <CheckForm ruleset={ruleset} title={`Force ${node.name}`} check="Strength (Athletics)" dc={node.dc} onSubmit={act.force} feedback={hacker?.feedback} />
+          </details>
+          <details>
+            <summary>Cast a spell</summary>
+            <div className="btn-row">
+              <button className="btn" title="Opens this part outright, or suppresses an Arcane Lock. Heard 300 feet away." onClick={act.knock}>
+                Knock (loud)
+              </button>
+              {node.type === 'security' && (
+                <button className="btn" title="Ends the Arcane Lock" onClick={act.dispel}>
+                  Dispel Magic
+                </button>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+      {canAct && isCountermeasure(node.type) && !node.erased && !node.gm?.disarmed && (
+        <div className="btn-row">
+          <button className="btn" title="Ends a magical trap such as a glyph. Mundane traps are unaffected." onClick={act.dispel}>
+            Cast Dispel Magic
+          </button>
+        </div>
+      )}
+
       {!node.unlocked && !node.hackable && !node.rootOpenable && !node.erased && !node.destroyed && node.type !== 'threat' && (
         <p className="hint">
           {view.lockout
@@ -557,14 +599,14 @@ function NodePanel({
       {t && t.hostile && !node.destroyed && (
         <div className="stack">
           <h3>
-            Threat: integrity {t.integrity}/{t.maxIntegrity}
+            Guardian: integrity {t.integrity}/{t.maxIntegrity}
           </h3>
           {!canAct && !gm ? (
             <p className="hint">The party is fighting it.</p>
           ) : atTable ? (
             gm ? (
               <label className="field">
-                HP (full matrix combat at the table)
+                HP (fought at the table)
                 <input type="number" value={t.gmHp ?? ''} onChange={(e) => act.gmThreat({ gmHp: e.target.value === '' ? null : Number(e.target.value) })} />
               </label>
             ) : (
