@@ -1,6 +1,7 @@
 import { getSetting, isCountermeasure, NODE_CATEGORY } from '../../engine';
 import type { Encounter, NetNode, NodePatch, Ruleset, TrapTrigger } from '../../engine';
 import { Icon, iconFor } from '../icons';
+import { PuzzleEditor } from './PuzzleEditor';
 import { CATEGORY_LABEL, TYPE_LABEL } from '../labels';
 
 const TYPE_HELP: Record<string, string> = {
@@ -246,6 +247,9 @@ export function NodeInspector({
               Magical (Detect Magic finds it)
             </label>
           )}
+          {!isCountermeasure(node.type) && node.type !== 'threat' && (node.type === 'security' || node.magical || node.puzzle) && (
+            <PuzzleEditor puzzle={node.puzzle} onChange={(puzzle) => onChange({ puzzle })} />
+          )}
           <label className="check">
             <input type="checkbox" checked={node.locked} onChange={(e) => onChange({ locked: e.target.checked })} />
             Locked (needs a check to open)
@@ -347,6 +351,10 @@ export function EncounterSettings({
           </label>
         );
       })}
+      <label className="field">
+        Behind the lock <span className="hint">(players see this once the bolt is drawn: loot, a room, a body)</span>
+        <textarea rows={3} value={encounter.loot ?? ''} onChange={(e) => onChange({ loot: e.target.value || undefined })} />
+      </label>
       <p className="hint">Select a part to edit it. Drag from a part's bottom dot to another part's top dot to hang it behind that part.</p>
     </div>
   );

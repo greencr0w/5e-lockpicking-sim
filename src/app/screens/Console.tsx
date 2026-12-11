@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { isCountermeasure } from '../../engine';
+import { play, playFor } from '../sound';
+import { fxFor, trigger } from '../fx';
+import { TOOL_QUALITY, isCountermeasure } from '../../engine';
 import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
 import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
 import { LockFace } from '../components/LockFace';
+import { PuzzlePanel } from '../components/PuzzlePanel';
 import { TerminalLog } from '../components/TerminalLog';
 import type { Controller } from '../controller';
 import { Icon, iconFor } from '../icons';
@@ -19,8 +22,28 @@ const BLOCK_TEXT: Record<string, string> = {
   'parent-locked': 'Other parts must be opened or set first.',
   'requires-open': 'Other parts must be open first.',
   'locked-out': 'The lock is jammed.',
+  puzzle: 'Solve the puzzle to go on.',
   disconnected: 'This picker has stepped away from the lock.',
 };
+
+/** How much noise the party has made, as a row of notches that fill toward the watch. */
+function NoiseMeter({ noise, limit, alerted }: { noise: number; limit: number; alerted: boolean }) {
+  const n = Math.min(limit, noise);
+  const pct = n / limit;
+  return (
+    <span className={`noise ${alerted ? 'noise--alerted' : pct >= 0.7 ? 'noise--high' : ''}`} title={alerted ? 'The watch has heard you.' : `Noise ${n} of ${limit}. At ${limit} the watch comes.`}>
+      Noise
+      <span className="noise__bar" aria-hidden="true">
+        {Array.from({ length: Math.min(limit, 20) }, (_, i) => (
+          <span key={i} className={i < Math.round((n / limit) * Math.min(limit, 20)) ? 'on' : ''} />
+        ))}
+      </span>
+      <span className="sr-only">
+        {n} of {limit}
+      </span>
+    </span>
+  );
+}
 
 function clockText(c: ViewCountdown, now: number): string {
   if (c.unit === 'rounds') return `${c.remaining} round${c.remaining === 1 ? '' : 's'}`;
@@ -69,7 +92,7 @@ export function Console({
       setSelected(first.id);
     }
   }, [gm, selected, view.nodes]);
-  const [flash, setFlash] = useState<{ id: string; kind: 'success' | 'failure' } | null>(null);
+  const [flash, setFlash] = useState<{ id: string; kind: 'success' | 'failure' | 'near' } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   const hacker: HackerState | undefined = view.hackers.find((h) => h.id === ctl.actor) ?? (ctl.fixedActor ? undefined : view.hackers[0]);
@@ -80,12 +103,25 @@ export function Console({
   useEffect(() => {
     const fresh = view.log.filter((l) => l.id > lastLogId.current);
     lastLogId.current = view.log.at(-1)?.id ?? lastLogId.current;
+    const events = fresh.map((l) => l.event);
+    if (prefs.sound && fresh.length) playFor(events, { quill: prefs.uiSounds });
+    const fx = fxFor(events);
+    if (fx) trigger(fx.kind, fx.strength);
     const hit = [...fresh].reverse().find((l) => (l.event === 'hack-success' || l.event === 'hack-failure') && l.nodeId);
     if (!hit) return;
-    setFlash({ id: hit.nodeId!, kind: hit.event === 'hack-success' ? 'success' : 'failure' });
+    const near = fresh.some((l) => l.event === 'near-miss' && l.nodeId === hit.nodeId);
+    setFlash({ id: hit.nodeId!, kind: hit.event === 'hack-success' ? 'success' : near ? 'near' : 'failure' });
     const t = setTimeout(() => setFlash(null), 900);
     return () => clearTimeout(t);
   }, [view.log]);
+
+  // Tools come out as the lock is approached.
+  useEffect(() => {
+    if (prefs.sound) play('keyring');
+    trigger('gust', 1);
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Redraw real-time clocks.
   const running = [view.trace, view.purge].some((c) => c && c.unit === 'seconds' && !c.paused);
@@ -123,7 +159,7 @@ export function Console({
       open: n.unlocked,
       hiddenFromPlayers: gm ? !n.gm?.discovered : false,
       hackable: n.hackable || n.rootOpenable,
-      flash: flash?.id === n.id ? flash.kind : undefined,
+      flash: flash?.id === n.id ? (flash.kind === 'near' ? 'failure' : flash.kind) : undefined,
       icon: iconFor({ type: n.type, variant: n.variant, skill: n.skill }, skillIcon),
       tags,
       tone,
@@ -153,8 +189,31 @@ export function Console({
         {view.root && <span className="chip chip--good">LOCK OPEN</span>}
         {view.rank === 'member' && <span className="chip chip--good">ARCANE LOCK SUPPRESSED</span>}
         {view.daemonActive && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">ARCANE LOCK +10</span>}
+        {(view.noiseLimit ?? 0) > 0 && <NoiseMeter noise={view.noise ?? 0} limit={view.noiseLimit!} alerted={!!view.noiseAlerted} />}
+        {gm && (view.noise ?? 0) > 0 && (
+          <button className="btn" title="Let the halls fall quiet: the noise meter goes back to empty" onClick={() => act({ type: 'gmQuiet' })}>
+            Quiet
+          </button>
+        )}
+        {view.condition && view.condition !== 'sound' && <span className={`chip ${view.needsTreatment ? 'chip--warn' : ''}`}>{view.condition.toUpperCase()}</span>}
+        {view.maker && view.maker !== 'none' && <span className="chip">{view.maker.toUpperCase()}</span>}
+        {view.curse === 'mimic' && view.mimicAwake && <span className="chip chip--danger">MIMIC</span>}
+        {gm && view.curse && view.curse !== 'none' && !(view.curse === 'mimic' && view.mimicAwake) && <span className="chip chip--warn" title="Only you can see this">{view.curse.toUpperCase()} (secret)</span>}
+        {canAct && view.needsTreatment && (
+          <button className="btn btn--primary" title="Takes 3 rounds" onClick={() => act({ type: 'treatLock' })}>
+            {view.needsTreatment === 'frozen' ? 'Thaw the lock' : 'Drain the lock'}
+          </button>
+        )}
         {canAct && (
-          <button className="btn" title="Reveals Arcane Locks and every part marked magical" onClick={() => act({ type: 'detectMagic' })}>
+          <button
+            className="btn"
+            title="Reveals Arcane Locks and every part marked magical"
+            onClick={() => {
+              act({ type: 'detectMagic' });
+              if (prefs.sound) play('magic');
+              trigger('arcane', 1);
+            }}
+          >
             <Icon name="special/search" /> Detect Magic
           </button>
         )}
@@ -217,7 +276,7 @@ export function Console({
               Map
             </button>
           </div>
-          {face ? <LockFace view={view} gm={gm} selectedId={selected} onSelect={setSelected} /> : <NetworkMap items={items} selectedId={selected} onSelect={setSelected} />}
+          {face ? <LockFace view={view} gm={gm} selectedId={selected} onSelect={setSelected} flash={flash} /> : <NetworkMap items={items} selectedId={selected} onSelect={setSelected} />}
         </div>
         <aside className="side">
           <div className="inspector">
@@ -244,8 +303,10 @@ export function Console({
                 canAct={canAct}
                 hacker={hacker}
                 modifiers={modifiers}
+                sound={prefs.sound}
                 act={{
                   hack: check((c) => ({ type: 'hack', nodeId: node.id, check: c })),
+                  solve: (answer) => act({ type: 'solvePuzzle', nodeId: node.id, answer }),
                   password: (text) => act({ type: 'password', nodeId: node.id, text }),
                   rootOpen: () => act({ type: 'rootOpen', nodeId: node.id }),
                   spot: check((c) => ({ type: 'spotDecoy', nodeId: node.id, check: c })),
@@ -477,6 +538,7 @@ interface NodeActions {
   force(c: CheckInput): void;
   knock(): void;
   dispel(): void;
+  solve(answer: unknown): void;
   gmUnlock(u: boolean): void;
   gmDiscover(d: boolean): void;
   gmFire(): void;
@@ -492,6 +554,7 @@ function NodePanel({
   canAct,
   hacker,
   modifiers,
+  sound,
   act,
 }: {
   node: ViewNode;
@@ -501,6 +564,7 @@ function NodePanel({
   canAct: boolean;
   hacker?: HackerState;
   modifiers: View['modifiers'];
+  sound: boolean;
   act: NodeActions;
 }) {
   const [threatAct, setThreatAct] = useState<ThreatAction>('attack');
@@ -546,16 +610,30 @@ function NodePanel({
         </button>
       )}
 
+      {node.puzzle && !node.puzzle.solved && !node.unlocked && !node.erased && (
+        <PuzzlePanel puzzle={node.puzzle} answer={node.gm?.puzzle} canAct={canAct && node.puzzle.workable} sound={sound} onSolve={act.solve} />
+      )}
+      {node.puzzle?.solved && !node.unlocked && <p className="hint">The puzzle is solved. Now the mechanism itself.</p>}
+
       {canAct && node.hackable && (
         <>
           <CheckForm
             ruleset={ruleset}
-            title={node.type === 'skill' ? `Check: ${node.name}` : isCountermeasure(node.type) ? `Disarm ${node.name}` : `Pick ${node.name}`}
-            check={checkLabel(ruleset, node, skill)}
+            title={
+              node.puzzle?.mode === 'hints'
+                ? `Study ${node.name}`
+                : node.type === 'skill'
+                  ? `Check: ${node.name}`
+                  : isCountermeasure(node.type)
+                    ? `Disarm ${node.name}`
+                    : `Pick ${node.name}`
+            }
+            check={node.puzzle?.mode === 'hints' ? 'Intelligence (Arcana)' : checkLabel(ruleset, node, skill)}
             dc={node.dc}
             onSubmit={act.hack}
-            modifiers={node.type === 'skill' ? undefined : modifiers}
+            modifiers={node.type === 'skill' || node.puzzle?.mode === 'hints' ? undefined : modifiers}
             feedback={hacker?.feedback}
+            preset={node.puzzle ? undefined : view.autoModifiers}
           />
         </>
       )}
@@ -734,7 +812,7 @@ function Hackers({
   gm: boolean;
   ruleset: Ruleset;
   onAdd(): void;
-  onUpdate(id: string, p: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception'>>): void;
+  onUpdate(id: string, p: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>>): void;
   onRemove(id: string): void;
   onReconnect(id: string): void;
 }) {
@@ -759,6 +837,11 @@ function Hackers({
                 <span className={h.status === 'connected' ? 'hint' : 'chip chip--danger'}>{h.status === 'connected' ? 'at the lock' : 'stepped away'}</span>
                 {h.feedback && <span className="chip chip--warn">POISONED</span>}
                 {h.reliableTalent && <span className="chip" title="Reliable Talent">RT</span>}
+                {h.tools && h.tools !== 'standard' && (
+                  <span className={`chip ${(TOOL_QUALITY.find((t) => t.id === h.tools)?.bonus ?? 0) < 0 ? 'chip--warn' : ''}`} title={TOOL_QUALITY.find((t) => t.id === h.tools)?.help}>
+                    {TOOL_QUALITY.find((t) => t.id === h.tools)?.label}
+                  </span>
+                )}
                 {view.pickBreakage && h.cp === 0 && <span className="chip chip--danger">NO PICKS</span>}
               </div>
               {showPicks && (
@@ -778,6 +861,17 @@ function Hackers({
                   )}
                   <label title="Passive Wisdom (Perception). Hidden traps at or below it are spotted without a search.">
                     Passive Perc. <input type="number" value={h.passivePerception ?? ''} placeholder="—" onChange={(e) => onUpdate(h.id, { passivePerception: e.target.value === '' ? 0 : Number(e.target.value) || 0 })} />
+                  </label>
+                  <label title="The picks this lockpicker carries. Added to every pick check.">
+                    Tools{' '}
+                    <select value={h.tools ?? 'standard'} onChange={(e) => onUpdate(h.id, { tools: e.target.value as HackerState['tools'] })}>
+                      {TOOL_QUALITY.map((t) => (
+                        <option key={t.id} value={t.id} title={t.help}>
+                          {t.label} ({t.bonus >= 0 ? '+' : ''}
+                          {t.bonus})
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label className="check" title="Rogue 11+: on picking and searching, a d20 below 10 counts as 10 (when the app rolls).">
                     <input type="checkbox" checked={h.reliableTalent === true} onChange={(e) => onUpdate(h.id, { reliableTalent: e.target.checked })} /> Reliable Talent

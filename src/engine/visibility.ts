@@ -1,9 +1,11 @@
 import { getNode } from './encounter';
-import { attemptBlock, canRootOpen, canSearch, daemonActive, guardedIds, nodeState, pickBreakageOn } from './session';
+import { attemptBlock, canRootOpen, canSearch, daemonActive, guardedIds, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
+import { puzzleView } from './puzzle';
+import type { PuzzleView } from './puzzle';
 import { getSetting } from './ruleset';
 import type { Ruleset, SituationModifier } from './ruleset';
 import { isCountermeasure } from './types';
-import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Position, Session, ThreatState, TrapTrigger } from './types';
+import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
 
 /** GM-only facts about a node. Never present in a player's view. */
 export interface GmNodeInfo {
@@ -20,6 +22,8 @@ export interface GmNodeInfo {
   guards: string[];
   /** The real content (the player may be seeing decoy text). */
   content: string;
+  /** Lock games: the whole puzzle, answer included. */
+  puzzle?: Puzzle;
 }
 
 /** One node as a viewer may see it. */
@@ -46,6 +50,8 @@ export interface ViewNode {
   erased: boolean;
   destroyed: boolean;
   threat?: ThreatState;
+  /** Lock games: the puzzle as this viewer may see it (never the answer, only revealed hints). */
+  puzzle?: PuzzleView & { workable: boolean };
   gm?: GmNodeInfo;
 }
 
@@ -82,6 +88,22 @@ export interface View {
   threatsAtTable: boolean;
   /** Players' log lines hide totals and DCs; the server rolls for hackers. */
   secretRolls: boolean;
+  /** Lock games: the noise meter (limit 0 = off). */
+  noise?: number;
+  noiseLimit?: number;
+  noiseAlerted?: boolean;
+  /** Lock games: maker's mark and condition. */
+  maker?: string;
+  condition?: string;
+  /** Lock games: the lock must be thawed or drained first. */
+  needsTreatment?: 'frozen' | 'flooded' | null;
+  /** Lock games: the curse. Players only learn of a mimic once it wakes. */
+  curse?: string;
+  mimicAwake?: boolean;
+  /** Lock games: what lies behind the lock. Players see it once the bolt is drawn. */
+  loot?: string;
+  /** Situation modifiers that always apply here (a rusted or oiled lock), ticked for the picker. */
+  autoModifiers?: string[];
 }
 
 /** Kept for stage 1 callers. */
@@ -128,6 +150,10 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
         else if (n.content) v.content = n.content;
       }
       if (n.type === 'threat' && session.threats[n.id]) v.threat = { ...session.threats[n.id]! };
+      if (n.puzzle) {
+        const block = attemptBlock(enc, session, n.id);
+        v.puzzle = { ...puzzleView(n.puzzle, ns), workable: ns.discovered && (block === null || block === 'puzzle') };
+      }
       if (gm) {
         v.gm = {
           discovered: ns.discovered,
@@ -141,6 +167,7 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
           trigger: isCountermeasure(n.type) ? (n.trigger ?? ruleset.defaultTrigger[n.type] ?? 'fail') : null,
           guards: isCountermeasure(n.type) ? guardedIds(enc, n) : [],
           content: n.content,
+          ...(n.puzzle ? { puzzle: { ...n.puzzle } } : {}),
         };
         if (!ns.discovered) v.hackable = false;
       }
@@ -190,6 +217,16 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     modifiers: ruleset.modifiers(enc),
     threatsAtTable: ruleset.settings.some((s) => s.key === 'threatsAtTable') && !!getSetting<boolean>(ruleset, enc, 'threatsAtTable'),
     secretRolls: secret,
+    noise: session.noise ?? 0,
+    noiseLimit: noiseLimit(ruleset, enc),
+    noiseAlerted: !!session.noiseAlerted,
+    maker: lockMaker(ruleset, enc),
+    condition: lockCondition(ruleset, enc),
+    needsTreatment: needsTreatment(ruleset, enc, session),
+    curse: gm || session.mimicAwake ? lockCurse(ruleset, enc) : 'none',
+    mimicAwake: !!session.mimicAwake,
+    ...(enc.loot && (gm || session.root || enc.nodes.some((n) => n.type === 'root' && nodeState(session, n.id).unlocked)) ? { loot: enc.loot } : {}),
+    autoModifiers: ruleset.modifiers(enc).filter((m) => m.id === 'rusted' || m.id === 'oiled').map((m) => m.id),
   };
 }
 

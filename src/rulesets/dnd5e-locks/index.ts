@@ -107,6 +107,10 @@ export const dnd5eLocks: Ruleset = {
     { key: 'connection', label: 'How the lock is worked', type: 'string', default: 'basic', options: ['basic', 'shallow', 'deep'], help: 'basic = thieves\' tools by hand, shallow = Mage Hand at range, deep = improvised tools. Only changes what happens when you run out of picks.' },
     { key: 'deepDiveDamage', label: 'Improvised tools: cut hands at 0 picks', type: 'boolean', default: false, help: 'Improvised tools only: a guardian that ruins your last pick also deals 2d10 slashing damage (DC 15 Dexterity save negates). Homebrew.' },
     { key: 'threatsAtTable', label: 'Run guardians at the table', type: 'boolean', default: true, help: 'The app only shows guardians and tracks the HP you type in, for full combat.' },
+    { key: 'maker', label: "Maker's mark", type: 'string', default: 'none', options: ['none', 'dwarven', 'elven', 'gnomish', 'guild'], help: 'dwarven: heavy iron, DC +5 to force. elven: whisper-quiet (failures make no noise) and you feel the pins from further off. gnomish: a hidden spring jabs the first time a pick fails by 5 or more (1d4 piercing). guild: a thieves\' cant mark hints at the traps.' },
+    { key: 'condition', label: 'Condition', type: 'string', default: 'sound', options: ['sound', 'rusted', 'oiled', 'frozen', 'flooded'], help: 'rusted: disadvantage to pick, DC -5 to force. oiled: advantage to pick. frozen or flooded: it must be thawed or drained (3 rounds) before it can be picked.' },
+    { key: 'curse', label: 'Curse', type: 'string', default: 'none', options: ['none', 'mimic', 'soulbound'], help: 'mimic: the lock is a mimic and bites on failed picks. soulbound: the lock whispers on every failed pick (Wisdom save or frightened).' },
+    { key: 'noiseLimit', label: 'Noise before the watch comes', type: 'number', default: 10, help: 'Failed picks, snapped picks, forcing and Knock all make noise. At this much, every alarm rings and patrols set out. 0 turns the noise meter off.' },
     { key: 'modRushing', label: 'Rushing (in combat) gives', type: 'string', default: 'dc', options: ['dc', 'roll'], help: '"dc" = DC +5, "roll" = disadvantage. Homebrew.' },
   ],
   defaultFailureThreshold: 3,
@@ -211,6 +215,8 @@ export const dnd5eLocks: Ruleset = {
       { id: 'mage-hand', label: 'Working it with Mage Hand at range', dc: 0, mode: 'disadvantage', help: 'Homebrew; Arcane Trickster Mage Hand Legerdemain ignores this.' },
       { id: 'rushing', label: 'Rushing (in combat)', dc: rush === 'dc' ? 5 : 0, mode: rush === 'roll' ? 'disadvantage' : null },
       { id: 'feedback', label: 'Poisoned', dc: 0, mode: 'disadvantage' },
+      ...(getSetting<string>(dnd5eLocks, enc, 'condition') === 'rusted' ? [{ id: 'rusted', label: 'Rusted lock', dc: 0, mode: 'disadvantage' as const }] : []),
+      ...(getSetting<string>(dnd5eLocks, enc, 'condition') === 'oiled' ? [{ id: 'oiled', label: 'Oiled lock', dc: 0, mode: 'advantage' as const }] : []),
     ];
   },
   defaultTrigger: {

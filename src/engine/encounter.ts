@@ -1,3 +1,4 @@
+import { puzzleProblems } from './puzzle';
 import type { Ruleset } from './ruleset';
 import { isCountermeasure } from './types';
 import type { Encounter, NetNode, NodeType, Position } from './types';
@@ -221,6 +222,7 @@ export function validateGraph(enc: Encounter, ruleset?: Ruleset): string[] {
     if (!Number.isInteger(n.tier) || n.tier < 0 || n.tier > 10) problems.push(`"${n.name}" has tier ${n.tier}; use 0 to 10`);
     for (const g of n.guards) if (!ids.has(g)) problems.push(`"${n.name}" guards a missing node`);
     for (const g of n.requires ?? []) if (!ids.has(g)) problems.push(`"${n.name}" requires a missing node`);
+    if (n.puzzle) for (const p of puzzleProblems(n.puzzle)) problems.push(`"${n.name}" puzzle: ${p}`);
     if (ruleset && !ruleset.nodeTypes.includes(n.type)) {
       problems.push(`"${n.name}" is a ${n.type} node, which ${ruleset.name} does not support yet`);
     }
