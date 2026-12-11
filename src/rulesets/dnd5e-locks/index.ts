@@ -1,7 +1,7 @@
 import type { Ruleset, SkillDef, TierDef } from '../../engine/ruleset';
 import { getSetting, tierDef } from '../../engine/ruleset';
 import { daemonActive } from '../../engine/session';
-import { NODE_TYPES } from '../../engine/types';
+import { NODE_CATEGORY, NODE_TYPES } from '../../engine/types';
 import type { CheckInput, Encounter, RollMode } from '../../engine/types';
 
 /**
@@ -101,8 +101,10 @@ export const dnd5eLocks: Ruleset = {
     { key: 'timeMode', label: 'Timers count', type: 'string', default: 'rounds', options: ['rounds', 'seconds'], help: '"rounds" (the GM advances rounds) or "seconds" (real time).' },
     { key: 'realtimeRoundSeconds', label: 'Seconds per round in real-time mode', type: 'number', default: 6, help: 'A 5e round is 6 seconds.' },
     { key: 'purgeWarningRounds', label: 'Acid vial: rounds before the contents are ruined', type: 'number', default: 1 },
-    { key: 'traceRounds', label: 'Patrol arrives in (rounds)', type: 'number', default: 10, help: '10 rounds is one minute.' },
+    { key: 'traceRounds', label: 'Patrol arrives in (rounds)', type: 'number', default: 10, help: '10 rounds is one minute. A patrol walks its rounds from the moment the party reaches the lock, unless you set it to start on a failure instead.' },
     { key: 'traceSeconds', label: 'Patrol arrives in (seconds, real-time mode)', type: 'number', default: 60 },
+    { key: 'distractRounds', label: 'Rounds a distraction buys', type: 'number', default: 2, help: 'Homebrew. A successful distraction holds the patrol off this many rounds. Each one makes them more suspicious: the next distraction is DC +1.' },
+    { key: 'distractAfter', label: 'Others can distract after (parts open)', type: 'number', default: 2, help: 'Homebrew. The lockpicker can distract the patrol before starting. Once they start they are busy, and the others can slip away to distract it only once more than this many parts are open.' },
     { key: 'fakeShellSpotBonus', label: 'False set: DC bonus to notice it', type: 'number', default: 3 },
     { key: 'connection', label: 'How the lock is worked', type: 'string', default: 'basic', options: ['basic', 'shallow', 'deep'], help: 'basic = thieves\' tools by hand, shallow = Mage Hand at range, deep = improvised tools. Only changes what happens when you run out of picks.' },
     { key: 'deepDiveDamage', label: 'Improvised tools: cut hands at 0 picks', type: 'boolean', default: false, help: 'Improvised tools only: a guardian that ruins your last pick also deals 2d10 slashing damage (DC 15 Dexterity save negates). Homebrew.' },
@@ -110,7 +112,7 @@ export const dnd5eLocks: Ruleset = {
     { key: 'maker', label: "Maker's mark", type: 'string', default: 'none', options: ['none', 'dwarven', 'elven', 'gnomish', 'guild'], help: 'dwarven: heavy iron, DC +5 to force. elven: whisper-quiet (failures make no noise) and you feel the pins from further off. gnomish: a hidden spring jabs the first time a pick fails by 5 or more (1d4 piercing). guild: a thieves\' cant mark hints at the traps.' },
     { key: 'condition', label: 'Condition', type: 'string', default: 'sound', options: ['sound', 'rusted', 'oiled', 'frozen', 'flooded'], help: 'rusted: disadvantage to pick, DC -5 to force. oiled: advantage to pick. frozen or flooded: it must be thawed or drained (3 rounds) before it can be picked.' },
     { key: 'curse', label: 'Curse', type: 'string', default: 'none', options: ['none', 'mimic', 'soulbound'], help: 'mimic: the lock is a mimic and bites on failed picks. soulbound: the lock whispers on every failed pick (Wisdom save or frightened).' },
-    { key: 'noiseLimit', label: 'Noise before the watch comes', type: 'number', default: 10, help: 'Failed picks, snapped picks, forcing and Knock all make noise. At this much, every alarm rings and patrols set out. 0 turns the noise meter off.' },
+    { key: 'noiseLimit', label: 'Noise before the watch comes', type: 'number', default: 10, help: 'Failed picks, snapped picks, forcing and Knock all make noise. At this much, every alarm rings, patrols set out, and a patrol already on its way hurries 2 rounds. 0 turns the noise meter off.' },
     { key: 'modRushing', label: 'Rushing (in combat) gives', type: 'string', default: 'dc', options: ['dc', 'roll'], help: '"dc" = DC +5, "roll" = disadvantage. Homebrew.' },
   ],
   defaultFailureThreshold: 3,
@@ -136,7 +138,7 @@ export const dnd5eLocks: Ruleset = {
   checks: {
     hack: "Dexterity with thieves' tools",
     spotDecoy: 'Intelligence (Investigation)',
-    traceEvade: 'Dexterity (Stealth)',
+    traceEvade: 'Charisma (Deception or Performance) or Dexterity (Stealth)',
     threatAttack: 'Attack roll (weapon or spell)',
     threatEvade: 'Dexterity (Acrobatics)',
     threatProcess: 'Dexterity (Sleight of Hand)',
@@ -145,7 +147,7 @@ export const dnd5eLocks: Ruleset = {
     purgeCopy: 'Dexterity (Sleight of Hand)',
   },
   phrases: {
-    rootAccess: 'THE BOLT SLIDES via {name}. The lock is open; its remaining parts need no checks.',
+    rootAccess: 'THE BOLT SLIDES via {name}. The lock is open. Any traps still on it must be disarmed.',
     rootOverkill: 'You rake {name} (beat by {margin}) and every pin jumps: the lock is open.',
     rootOpen: 'Lock open: {name} gives without a check.',
     memberRank: '{name} is suppressed. Its +10 no longer applies.',
@@ -225,7 +227,7 @@ export const dnd5eLocks: Ruleset = {
     shockgrid: 'fail5',
     lockout: 'threshold',
     wipe: 'threshold',
-    trace: 'fail',
+    trace: 'start',
     threat: 'fail',
     'fake-shell': 'manual',
   },
@@ -274,7 +276,8 @@ function arcaneLockBonus(
   encounter: Parameters<Ruleset['nodeDc']>[1]['encounter'],
   session: Parameters<Ruleset['nodeDc']>[1]['session'],
 ): number {
-  if (node.type === 'security') return 0;
+  // Arcane Lock makes the lock harder to pick or force. Traps, patrols and guardians are not part of the lock.
+  if (node.type === 'security' || NODE_CATEGORY[node.type] === 'countermeasure') return 0;
   const active = session ? daemonActive(encounter, session) : encounter.nodes.some((n) => n.type === 'security');
   return active ? getSetting<number>(dnd5eLocks, encounter, 'securityBonus') : 0;
 }

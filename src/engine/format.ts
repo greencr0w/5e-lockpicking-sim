@@ -1,7 +1,7 @@
 import { ENCOUNTER_FORMAT_VERSION, validateGraph } from './encounter';
 import { readPuzzle } from './puzzle';
 import { NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
-import type { Encounter, NetNode, NodeType, TrapTrigger } from './types';
+import type { Encounter, NetNode, NodeType, Objective, Reward, TrapTrigger } from './types';
 
 export const EXPORT_KIND_ENCOUNTER = 'eghs-encounter';
 export const EXPORT_KIND_LIBRARY = 'eghs-library';
@@ -69,6 +69,38 @@ function readTrigger(v: unknown, at: string): TrapTrigger | null {
   return v as TrapTrigger;
 }
 
+function readRewards(v: unknown): Reward[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter(isObj)
+    .slice(0, 20)
+    .map((r) => ({
+      kind: (['loot', 'lore', 'intel', 'note'].includes(r.kind as string) ? r.kind : 'note') as Reward['kind'],
+      ...(typeof r.title === 'string' && r.title ? { title: r.title.slice(0, 120) } : {}),
+      text: typeof r.text === 'string' ? r.text.slice(0, 4000) : '',
+    }))
+    .filter((r) => r.title || r.text);
+}
+
+function readObjectives(v: unknown): Objective[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter(isObj)
+    .slice(0, 50)
+    .filter((o) => typeof o.id === 'string' && ['root', 'open', 'control', 'gm'].includes(o.kind as string))
+    .map((o) => {
+      const rewards = readRewards(o.rewards);
+      return {
+        id: o.id as string,
+        kind: o.kind as Objective['kind'],
+        ...(typeof o.nodeId === 'string' ? { nodeId: o.nodeId } : {}),
+        ...(typeof o.label === 'string' && o.label ? { label: o.label.slice(0, 120) } : {}),
+        ...(o.hidden === true ? { hidden: true } : {}),
+        ...(rewards.length ? { rewards } : {}),
+      };
+    });
+}
+
 function readNode(raw: unknown, i: number): NetNode {
   if (!isObj(raw)) throw new ImportError(`Node ${i + 1} is not an object`);
   const at = `Node ${i + 1}`;
@@ -134,6 +166,8 @@ export function readEncounter(raw: unknown): Encounter {
     failureThreshold: num(m.failureThreshold ?? 3, 'Failure threshold'),
     showDcsToPlayers: bool(m.showDcsToPlayers, 'showDcsToPlayers', false),
     ...(typeof m.loot === 'string' && m.loot ? { loot: m.loot.slice(0, 4000) } : {}),
+    ...(readObjectives(m.objectives).length ? { objectives: readObjectives(m.objectives).filter((o) => !o.nodeId || (m.nodes as { id?: unknown }[]).some((n) => isObj(n) && n.id === o.nodeId)) } : {}),
+    ...(m.objectiveMode === 'any' ? { objectiveMode: 'any' as const } : {}),
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : now,
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : now,
   };

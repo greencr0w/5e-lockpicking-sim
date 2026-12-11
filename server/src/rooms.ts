@@ -126,6 +126,7 @@ export class Room {
       role,
       actor: role === 'hacker' ? this.assignments[user.id] : typeof gmActor === 'string' ? gmActor : undefined,
       secretRolls: this.secretRolls,
+      name: user.username,
       now,
     });
     if (action.type === 'reset') this.undo = [];

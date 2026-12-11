@@ -180,8 +180,9 @@ export function deleteNode(enc: Encounter, id: string): Encounter {
   if (!node) return enc;
   if (node.type === 'entry') throw new Error('Entry cannot be deleted');
   const entryId = entryNode(enc).id;
+  const objectives = enc.objectives?.filter((o) => o.nodeId !== id);
   return touch(
-    enc,
+    objectives ? { ...enc, objectives } : enc,
     enc.nodes
       .filter((n) => n.id !== id)
       .map((n) => ({

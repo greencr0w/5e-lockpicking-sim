@@ -1,11 +1,11 @@
 import { getNode } from './encounter';
-import { attemptBlock, canRootOpen, canSearch, daemonActive, guardedIds, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
+import { objectiveDone, objectiveLabel, attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
 import { puzzleView } from './puzzle';
 import type { PuzzleView } from './puzzle';
 import { getSetting } from './ruleset';
 import type { Ruleset, SituationModifier } from './ruleset';
 import { isCountermeasure } from './types';
-import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
+import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Objective, Reward, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
 
 /** GM-only facts about a node. Never present in a player's view. */
 export interface GmNodeInfo {
@@ -43,6 +43,8 @@ export interface ViewNode {
   position: Position;
   /** True if the hacker could attempt it now. */
   hackable: boolean;
+  /** Why it can't be attempted now, when it can't ('patrol' for a patrol, which is distracted instead). */
+  block?: string | null;
   /** Skill or tool id for skill nodes. */
   skill: string | null;
   /** Root access can open it without a check. */
@@ -104,6 +106,36 @@ export interface View {
   loot?: string;
   /** Situation modifiers that always apply here (a rusted or oiled lock), ticked for the picker. */
   autoModifiers?: string[];
+  /** Victory objectives. Players never see a hidden one before it is done, nor any rewards before then. */
+  objectives?: ViewObjective[];
+  /** Set once the challenge is won. */
+  complete?: { at: string; round: number } | null;
+  /** Lock games: who may distract the patrol on its way, and how hard it is now. */
+  patrol?: PatrolView;
+}
+
+export interface ViewObjective {
+  id: string;
+  kind: Objective['kind'];
+  label: string;
+  done: boolean;
+  hidden?: boolean;
+  rewards?: Reward[];
+}
+
+export interface PatrolView {
+  /** Distraction DC right now (own DC + 1 per earlier distraction). Only when DCs are shown. */
+  dc?: number;
+  distractions: number;
+  /** Rounds each successful distraction buys. */
+  rounds: number;
+  /** Someone has started on the lock: from now on the lockpickers are busy. */
+  started: boolean;
+  /** Ids of lockpickers who have started on the lock. */
+  pickers: string[];
+  partsOpen: number;
+  /** Others can distract once more than this many parts are open. */
+  after: number;
 }
 
 /** Kept for stage 1 callers. */
@@ -124,6 +156,7 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
   const showDcs = gm || enc.showDcsToPlayers || session.showAllDcs;
   const visible = new Set(enc.nodes.filter((n) => gm || nodeState(session, n.id).discovered).map((n) => n.id));
   const ctx = { encounter: enc, session };
+  const patrols = patrolRules(ruleset);
 
   const nodes: ViewNode[] = enc.nodes
     .filter((n) => visible.has(n.id))
@@ -138,9 +171,10 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
         unlocked: ns.unlocked,
         parentId: n.parentId && visible.has(n.parentId) ? n.parentId : null,
         position: { ...n.position },
-        hackable: ns.discovered && attemptBlock(enc, session, n.id) === null,
+        hackable: ns.discovered && !(n.type === 'trace' && patrols) && attemptBlock(enc, session, n.id) === null,
+        block: n.type === 'trace' && patrols ? 'patrol' : attemptBlock(enc, session, n.id),
         skill: n.type === 'skill' ? n.skill : null,
-        rootOpenable: ns.discovered && canRootOpen(enc, session, n.id),
+        rootOpenable: ns.discovered && !(isCountermeasure(n.type) && lockRules(ruleset)) && canRootOpen(enc, session, n.id),
         erased: !!ns.erased,
         destroyed: !!ns.destroyed,
       };
@@ -225,8 +259,28 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     needsTreatment: needsTreatment(ruleset, enc, session),
     curse: gm || session.mimicAwake ? lockCurse(ruleset, enc) : 'none',
     mimicAwake: !!session.mimicAwake,
-    ...(enc.loot && (gm || session.root || enc.nodes.some((n) => n.type === 'root' && nodeState(session, n.id).unlocked)) ? { loot: enc.loot } : {}),
+    ...(enc.loot && (gm || session.complete || (!enc.objectives?.length && (session.root || enc.nodes.some((n) => n.type === 'root' && nodeState(session, n.id).unlocked)))) ? { loot: enc.loot } : {}),
+    objectives: (enc.objectives ?? [])
+      .map((o) => {
+        const done = (session.objectivesDone ?? []).includes(o.id) || objectiveDone(enc, session, o);
+        return { id: o.id, kind: o.kind, label: objectiveLabel(enc, o), done, ...(o.hidden ? { hidden: true } : {}), ...((done || gm) && o.rewards?.length ? { rewards: o.rewards.map((r) => ({ ...r })) } : {}) };
+      })
+      .filter((o) => gm || !o.hidden || o.done),
+    complete: session.complete ?? null,
     autoModifiers: ruleset.modifiers(enc).filter((m) => m.id === 'rusted' || m.id === 'oiled').map((m) => m.id),
+    ...(patrols && session.trace
+      ? {
+          patrol: {
+            ...(showDcs ? { dc: distractDc(enc, session, ruleset)! } : {}),
+            distractions: session.distractions ?? 0,
+            rounds: distractRounds(ruleset, enc),
+            started: (session.pickers ?? []).length > 0,
+            pickers: [...(session.pickers ?? [])],
+            partsOpen: partsOpen(enc, session),
+            after: distractAfter(ruleset, enc),
+          },
+        }
+      : {}),
   };
 }
 

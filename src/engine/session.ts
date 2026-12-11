@@ -15,6 +15,7 @@ import type {
   LogKind,
   NetNode,
   NodeState,
+  Objective,
   Session,
   ThreatState,
   TimeMode,
@@ -235,6 +236,9 @@ export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date())
   pushLog(session, 'info', 'session-start', ruleset.messages.sessionStart(enc));
   discoverFromAllOpen(enc, session);
   openingNotes(enc, session, ruleset);
+  for (const t of enc.nodes) {
+    if (isCountermeasure(t.type) && isLive(session, t) && triggerOf(ruleset, t) === 'start') fireTrap(enc, session, ruleset, t, undefined, {});
+  }
   return session;
 }
 
@@ -342,6 +346,7 @@ export function attemptHack(
   const block = attemptBlock(enc, session, nodeId, check.actor);
   if (block) throw new Error(`Cannot hack ${nodeId}: ${block}`);
   const node = getNode(enc, nodeId)!;
+  assertNotPatrol(rs, node);
   const s = clone(session);
   const dc = checkDc(enc, session, rs, node, check);
   const result = rs.resolveCheck(check, dc);
@@ -381,11 +386,15 @@ export function attemptHack(
     recordFailure(s, actor);
     pushLog(s, 'failure', 'hack-failure', rs.messages.hackFailure(node, result), { nodeId });
     s.log.at(-1)!.publicText = phrase(rs, 'secretFailure', { name: node.name });
-    if (!s.root) {
+    // Lock games: an open lock still has its traps, so failures still set them off.
+    const trapsCount = !s.root || lockRules(rs);
+    if (trapsCount) {
       for (const trap of trapsGuarding(enc, s, nodeId)) {
         const trig = triggerOf(rs, trap);
         if (trig === 'fail' || (trig === 'fail5' && result.margin <= -5)) fireTrap(enc, s, rs, trap, actor, opts);
       }
+      // Lock games: botching a disarm by 5 or more sets the trap off.
+      if (lockRules(rs) && isCountermeasure(node.type) && node.type !== 'trace' && result.margin <= -5 && isLive(s, node)) fireTrap(enc, s, rs, node, actor, opts);
       if (node.type === 'security' && result.margin <= -5) {
         for (const alarm of enc.nodes.filter((n) => n.type === 'alarm' && isLive(s, n))) fireTrap(enc, s, rs, alarm, actor, opts);
       }
@@ -393,7 +402,7 @@ export function attemptHack(
     if (s.failures === enc.failureThreshold) {
       thresholdReached = true;
       pushLog(s, 'warning', 'failure-threshold', rs.messages.failureThreshold(s.failures, enc.failureThreshold));
-      if (!s.root) {
+      if (trapsCount) {
         for (const trap of enc.nodes.filter((t) => isCountermeasure(t.type) && isLive(s, t) && triggerOf(rs, t) === 'threshold')) {
           fireTrap(enc, s, rs, trap, actor, opts);
         }
@@ -411,6 +420,8 @@ export function rootOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId: 
   const cat = NODE_CATEGORY[node.type];
   if (cat !== 'module' && cat !== 'countermeasure' && cat !== 'special') throw new Error('Root does not open network nodes');
   if (node.type === 'threat') throw new Error('Threats must be fought');
+  assertNotPatrol(rs, node);
+  if (lockRules(rs) && isCountermeasure(node.type)) throw new Error('An open lock does not disarm its traps. Disarm it with a check.');
   const block = attemptBlock(enc, session, nodeId);
   if (block && block !== 'locked-out') throw new Error(`Cannot open ${nodeId}: ${block}`);
   const s = clone(session);
@@ -680,6 +691,7 @@ function traceFinal(enc: Encounter, s: Session, rs: Ruleset, opts: Opts) {
 /** Fight the trace: success adds time, failing by 5 or more loses time. */
 export function traceAction(enc: Encounter, session: Session, rs: Ruleset, check: CheckInput, opts: Opts = {}): { session: Session; result: CheckResult } {
   if (!session.trace) throw new Error('No trace running');
+  if (patrolRules(rs)) throw new Error('Distract the patrol instead');
   const node = getNode(enc, session.trace.nodeId)!;
   const s = clone(session);
   const now = opts.now ?? Date.now();
@@ -987,7 +999,7 @@ export function gmUpdateHacker(
   session: Session,
   rs: Ruleset,
   id: string,
-  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>>,
+  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools' | 'dexMod' | 'toolProf'>>,
 ): Session {
   const s = clone(session);
   const h = s.hackers[id];
@@ -1084,7 +1096,7 @@ export function searchTraps(enc: Encounter, session: Session, rs: Ruleset, nodeI
   if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
   const s = clone(session);
   const found = trapsGuarding(enc, s, nodeId).filter(
-    (t) => !nodeState(s, t.id).discovered && check.total >= rs.nodeDc(t, { encounter: enc, session: s }),
+    (t) => !(t.type === 'trace' && patrolRules(rs)) && !nodeState(s, t.id).discovered && check.total >= rs.nodeDc(t, { encounter: enc, session: s }),
   );
   for (const t of found) st(s, t).discovered = true;
   if (found.length) pushLog(s, 'warning', 'traps-found', `You find a trap on ${node.name}: ${found.map((t) => t.name).join(', ')}.`, { nodeId });
@@ -1223,6 +1235,7 @@ export function passiveSpot(enc: Encounter, session: Session, rs: Ruleset): Sess
     (t) =>
       isCountermeasure(t.type) &&
       t.type !== 'fake-shell' &&
+      !(t.type === 'trace' && patrolRules(rs)) &&
       isLive(session, t) &&
       !nodeState(session, t.id).discovered &&
       guardedIds(enc, t).some((g) => nodeState(session, g).discovered) &&
@@ -1286,7 +1299,14 @@ export function addNoise(enc: Encounter, s: Session, rs: Ruleset, amount: number
   if (!s.noiseAlerted && s.noise >= limit) {
     s.noiseAlerted = true;
     pushLog(s, 'warning', 'watch-alerted', 'Too much noise. Somewhere above, the watch stirs: alarms ring and patrols set out.');
+    const walking = s.trace;
     makeNoise(enc, s, rs, actor, opts);
+    if (walking && patrolRules(rs)) {
+      const node = getNode(enc, walking.nodeId)!;
+      shiftCountdown(rs, enc, walking, -2);
+      pushLog(s, 'warning', 'patrol-hurries', `The patrol heard that and quickens its step. ${remainingText(walking, opts.now ?? Date.now())} left.`, { nodeId: node.id });
+      if (countdownLeft(walking, opts.now ?? Date.now()) <= 0) traceFinal(enc, s, rs, opts);
+    }
   }
 }
 
@@ -1532,4 +1552,225 @@ function openingNotes(enc: Encounter, s: Session, rs: Ruleset) {
   if (cond[c]) pushLog(s, 'info', 'condition', cond[c]!);
   const curse = lockCurse(rs, enc);
   if (curse !== 'none') pushLog(s, 'gm', 'curse', curse === 'mimic' ? 'This lock is a mimic. It wakes on the first failed pick.' : 'This lock is soulbound. It whispers on every failed pick.', { gmOnly: true });
+}
+
+// ---------------------------------------------------------------- patrols (5e Lockpicking Sim)
+// A patrol is its own thing, not a trap on a pin: it walks its rounds from the
+// start, can't be picked, and is held off by distracting it. Only rulesets with
+// the distractRounds setting use these rules; others keep the hacking trace.
+
+/** True when the ruleset runs patrols as distractable walkers rather than hackable traces. */
+export function patrolRules(rs: Ruleset): boolean {
+  return rs.settings.some((d) => d.key === 'distractRounds');
+}
+
+function assertNotPatrol(rs: Ruleset, node: NetNode) {
+  if (node.type === 'trace' && patrolRules(rs)) throw new Error('A patrol cannot be picked. Distract it instead.');
+}
+
+/** Moves a countdown by whole rounds (seconds mode: rounds times the round length). */
+function shiftCountdown(rs: Ruleset, enc: Encounter, c: Countdown, rounds: number) {
+  if (c.unit === 'rounds') c.remaining = Math.max(0, c.remaining + rounds);
+  else {
+    const secs = rounds * roundSeconds(rs, enc);
+    if (c.endsAt !== null) c.endsAt += secs * 1000;
+    else c.remaining = Math.max(0, c.remaining + secs);
+  }
+}
+
+function countdownLeft(c: Countdown, now: number): number {
+  return c.unit === 'seconds' && c.endsAt !== null ? c.endsAt - now : c.remaining;
+}
+
+/** Notes that a lockpicker has started on the lock. From then on they are too busy to distract the patrol. */
+export function markPicker(session: Session, actor?: string): Session {
+  const h = hackerFor(session, actor);
+  if (!h || session.pickers?.includes(h.id)) return session;
+  const s = clone(session);
+  s.pickers = [...(s.pickers ?? []), h.id];
+  return s;
+}
+
+/** Lock parts opened so far (pins, wards, the bolt and so on), not counting traps or the keyhole itself. */
+export function partsOpen(enc: Encounter, session: Session): number {
+  return enc.nodes.filter((n) => n.type !== 'entry' && n.locked && !isCountermeasure(n.type) && isOpen(session, n.id)).length;
+}
+
+/** Parts that must be open before people other than the lockpicker can distract the patrol. */
+export function distractAfter(rs: Ruleset, enc: Encounter): number {
+  return Math.max(0, Math.floor(lockSetting<number>(rs, enc, 'distractAfter', 2)));
+}
+
+/** Rounds a successful distraction buys. */
+export function distractRounds(rs: Ruleset, enc: Encounter): number {
+  return Math.max(0, Math.floor(lockSetting<number>(rs, enc, 'distractRounds', 2)));
+}
+
+/** The DC to distract the patrol now: its own DC, +1 for every earlier distraction. */
+export function distractDc(enc: Encounter, session: Session, rs: Ruleset, check?: CheckInput): number | null {
+  const node = session.trace ? getNode(enc, session.trace.nodeId) : undefined;
+  if (!node) return null;
+  return checkDc(enc, session, rs, node, check, session.distractions ?? 0);
+}
+
+export type DistractBlock = 'no-patrol' | 'busy' | 'too-soon';
+
+/**
+ * Who may distract the patrol. Before anyone starts on the lock, anyone (the
+ * lockpicker included). Once picking starts, the lockpicker is busy, and the
+ * others can only slip away once more than `distractAfter` parts are open.
+ */
+export function distractBlock(enc: Encounter, session: Session, rs: Ruleset, actor?: string): DistractBlock | null {
+  if (!session.trace || !patrolRules(rs)) return 'no-patrol';
+  const started = (session.pickers ?? []).length > 0;
+  if (!started) return null;
+  if (actor && session.pickers!.includes(actor)) return 'busy';
+  if (partsOpen(enc, session) <= distractAfter(rs, enc)) return 'too-soon';
+  return null;
+}
+
+/**
+ * Distract the patrol. Success buys `distractRounds` rounds and makes them more
+ * suspicious (DC +1 next time). Failing by 5 or more hurries them on by a round.
+ */
+export function distractPatrol(
+  enc: Encounter,
+  session: Session,
+  rs: Ruleset,
+  check: CheckInput,
+  who: { actor?: string; name?: string } = {},
+  opts: Opts = {},
+): { session: Session; result: CheckResult } {
+  const actor = who.actor && session.hackers[who.actor] ? who.actor : undefined;
+  const block = distractBlock(enc, session, rs, actor);
+  if (block === 'no-patrol') throw new Error('There is no patrol on its way to distract');
+  if (block === 'busy') throw new Error(`${session.hackers[actor!]!.name} is busy at the lock. Someone else must draw the patrol off.`);
+  if (block === 'too-soon') throw new Error(`The others can only slip away to distract the patrol once more than ${distractAfter(rs, enc)} parts of the lock are open.`);
+  const now = opts.now ?? Date.now();
+  const node = getNode(enc, session.trace!.nodeId)!;
+  const s = clone(session);
+  const t = s.trace!;
+  const name = (actor ? s.hackers[actor]!.name : who.name?.trim()) || 'Someone';
+  const result = rs.resolveCheck(check, distractDc(enc, session, rs, check)!);
+  if (result.success) {
+    s.distractions = (s.distractions ?? 0) + 1;
+    shiftCountdown(rs, enc, t, distractRounds(rs, enc));
+    const text = `DISTRACTED: ${name} draws ${node.name} away. ${remainingText(t, now)} until they are back, and they are growing suspicious.`;
+    pushLog(s, 'success', 'patrol-distracted', `${text} ${result.total} vs DC ${result.dc}; next time DC ${result.dc + 1}.`, { nodeId: node.id });
+    s.log.at(-1)!.publicText = text;
+  } else if (result.margin <= -5) {
+    shiftCountdown(rs, enc, t, -1);
+    const text = `${node.name} sees through ${name}'s ruse and hurries on. ${remainingText(t, now)} left.`;
+    pushLog(s, 'failure', 'patrol-not-fooled', `${text} ${result.total} vs DC ${result.dc}.`, { nodeId: node.id });
+    s.log.at(-1)!.publicText = text;
+  } else {
+    const text = `${node.name} doesn't take ${name}'s bait. ${remainingText(t, now)} left.`;
+    pushLog(s, 'info', 'patrol-ignores', `${text} ${result.total} vs DC ${result.dc}.`, { nodeId: node.id });
+    s.log.at(-1)!.publicText = text;
+  }
+  if (countdownLeft(t, now) <= 0) traceFinal(enc, s, rs, opts);
+  return { session: s, result };
+}
+
+/** True for lock rulesets (they have a noise meter); the hacking fixture keeps hacking behaviour. */
+export function lockRules(rs: Ruleset): boolean {
+  return rs.settings.some((d) => d.key === 'noiseLimit');
+}
+
+/**
+ * The bolt is drawn: every pin, ward and bolt counts as open, so whatever sits
+ * behind them (contents, mechanisms, traps on them) can be reached. In the
+ * hacking sim root access still leaves the network to walk; a physical lock that
+ * is open is open.
+ */
+export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Session {
+  const parts = enc.nodes.filter((n) => (n.type === 'directory' || n.type === 'firewall' || n.type === 'root') && !isOpen(session, n.id));
+  if (!parts.length) return session;
+  const s = clone(session);
+  const found: NetNode[] = [];
+  for (const n of parts) {
+    const ns = st(s, n);
+    ns.unlocked = true;
+    delete ns.decoy;
+    if (!n.hidden || ns.discovered) ns.discovered = true;
+  }
+  for (const n of parts) found.push(...cascadeDiscover(enc, s, n.id));
+  found.push(...cascadeDiscover(enc, s, entryNode(enc).id));
+  logDiscovered(s, rs, found);
+  return s;
+}
+
+/**
+ * The lockpicker's thieves' tools bonus from their sheet: Dexterity modifier plus
+ * proficiency bonus (twice it with expertise). Null when no Dexterity is set.
+ * Tool quality is added separately by the engine.
+ */
+export function pickBonus(h: HackerState | undefined): { value: number; note: string } | null {
+  if (!h || typeof h.dexMod !== 'number') return null;
+  const prof = h.toolProf ?? 'proficient';
+  const mult = prof === 'expertise' ? 2 : prof === 'proficient' ? 1 : 0;
+  const p = (h.proficiency ?? 0) * mult;
+  const sign = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
+  const note = `Dex ${sign(h.dexMod)}${mult ? `, ${prof === 'expertise' ? 'expertise' : 'proficiency'} ${sign(p)}` : ', not proficient'}`;
+  return { value: h.dexMod + p, note };
+}
+
+/** Victory objectives (same shape as Genesis Terminal). */
+export function objectiveDone(enc: Encounter, s: Session, o: Objective): boolean {
+  switch (o.kind) {
+    case 'root':
+      return s.root;
+    case 'open':
+    case 'control':
+      return !!o.nodeId && !!getNode(enc, o.nodeId) && isOpen(s, o.nodeId);
+    case 'gm':
+      return (s.objectivesDone ?? []).includes(o.id);
+  }
+}
+
+export function objectiveLabel(enc: Encounter, o: Objective): string {
+  if (o.label) return o.label;
+  if (o.kind === 'root') return 'Draw the bolt';
+  const n = o.nodeId ? getNode(enc, o.nodeId) : undefined;
+  return n ? `Open ${n.name}` : 'Objective';
+}
+
+/**
+ * Re-checks the objectives after an action. Logs each newly done objective once,
+ * and the victory once, with how the attempt went. Done stays done.
+ */
+export function checkObjectives(enc: Encounter, session: Session, rs: Ruleset, now = new Date()): Session {
+  const objs = enc.objectives ?? [];
+  if (!objs.length && !lockRules(rs)) return session;
+  const before = new Set(session.objectivesDone ?? []);
+  const fresh = objs.filter((o) => !before.has(o.id) && objectiveDone(enc, session, o));
+  const done = new Set([...before, ...fresh.map((o) => o.id)]);
+  const won =
+    !session.complete &&
+    (objs.length ? (enc.objectiveMode === 'any' ? objs.some((o) => done.has(o.id)) : objs.every((o) => done.has(o.id))) : session.root);
+  if (!fresh.length && !won) return session;
+  const s = clone(session);
+  s.objectivesDone = [...before, ...fresh.map((o) => o.id)];
+  for (const o of fresh) pushLog(s, 'success', 'objective-done', `GOAL: ${objectiveLabel(enc, o)}. Done.`);
+  if (won) {
+    s.complete = { at: now.toISOString(), round: s.round };
+    const bits = [`${s.round} round${s.round === 1 ? '' : 's'}`, `${s.failures} failed attempt${s.failures === 1 ? '' : 's'}`];
+    if (s.distractions) bits.push(`the patrol drawn off ${s.distractions} time${s.distractions === 1 ? '' : 's'}`);
+    const what = !objs.length ? `${enc.name} is open` : objs.length === 1 || enc.objectiveMode === 'any' ? 'the goal is done' : 'every goal is done';
+    pushLog(s, 'success', 'victory', `VICTORY: ${what}. ${bits.join(', ')}.`);
+  }
+  return s;
+}
+
+/** GM: mark a GM-judged objective done or not done. */
+export function gmSetObjective(enc: Encounter, session: Session, objectiveId: string, done: boolean): Session {
+  const o = enc.objectives?.find((x) => x.id === objectiveId);
+  if (!o) throw new Error('No such objective');
+  if (o.kind !== 'gm') throw new Error('Only GM objectives are marked by hand');
+  const s = clone(session);
+  const cur = new Set(s.objectivesDone ?? []);
+  if (done) cur.add(o.id);
+  else cur.delete(o.id);
+  s.objectivesDone = [...cur];
+  return s;
 }

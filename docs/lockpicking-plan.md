@@ -27,7 +27,7 @@ What has to change: `src/engine/types.ts` (fixed `NODE_TYPES`), `src/app/labels.
 | Lockout | Jammed lock | Strength check or tools to clear |
 | Purge Protocol | Self-destroying contents | Acid vial; one grab before papers are ruined |
 | Fake Shell | False set / false gate | Investigation or Perception to notice |
-| Trace | Approaching patrol | Countdown in rounds |
+| Trace | Patrol (separate from the lock) | Countdown from the start; can't be picked; distracted for +2 rounds, DC +1 each time |
 | Reveal | Inspect | Investigation finds concealed pins or traps |
 | Diagnose | Feel the pins | Players see every DC |
 | Search | Detect Magic | Finds wards and glyphs (optional) |

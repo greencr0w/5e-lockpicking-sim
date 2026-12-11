@@ -28,6 +28,8 @@ export type Action =
   | { type: 'treatLock' }
   | { type: 'lockoutBypass'; check: CheckInput }
   | { type: 'traceFight'; check: CheckInput }
+  /** Lock games: draw the patrol off. Spectators (watchers) may take this one too; `by` names a GM-run helper who has no character. */
+  | { type: 'distractPatrol'; check: CheckInput; by?: string }
   | { type: 'disconnect' }
   | { type: 'purgeCopy'; nodeIds: string[]; check: CheckInput }
   | { type: 'cleanse'; check: CheckInput }
@@ -40,6 +42,7 @@ export type Action =
   | { type: 'gmThreat'; nodeId: string; patch: Partial<ThreatState> }
   | { type: 'gmClearLockout' }
   | { type: 'gmQuiet' }
+  | { type: 'gmObjective'; objectiveId: string; done: boolean }
   | { type: 'pause'; which: 'trace' | 'purge'; paused: boolean }
   | { type: 'gmStopTrace' }
   | { type: 'gmExecutePurge' }
@@ -48,7 +51,7 @@ export type Action =
   | { type: 'gmSetRoot'; root: boolean }
   | { type: 'gmConnection'; connection: ConnectionType }
   | { type: 'gmAddHacker'; name: string; intMod?: number; proficiency?: number }
-  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>> }
+  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools' | 'dexMod' | 'toolProf'>> }
   | { type: 'gmRemoveHacker'; hackerId: string }
   | { type: 'gmReconnect'; hackerId: string }
   | { type: 'gmNote'; text: string; gmOnly?: boolean }
@@ -72,6 +75,7 @@ export const HACKER_ACTIONS = new Set<Action['type']>([
   'treatLock',
   'lockoutBypass',
   'traceFight',
+  'distractPatrol',
   'disconnect',
   'purgeCopy',
   'cleanse',
@@ -87,6 +91,8 @@ export interface ActionContext {
   now?: number;
   /** Secret rolls: hackers may only ask the server to roll; their own totals are refused. */
   secretRolls?: boolean;
+  /** The person's display name, for watchers who act without a character. */
+  name?: string;
 }
 
 export class ActionError extends Error {}
@@ -95,7 +101,8 @@ export class ActionError extends Error {}
 export function allowed(role: Role, action: Action): boolean {
   if (role === 'gm') return true;
   if (role === 'hacker') return HACKER_ACTIONS.has(action.type);
-  return false;
+  // Watchers can't pick, but they can go and distract the patrol.
+  return action.type === 'distractPatrol';
 }
 
 function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext): CheckInput {
@@ -113,13 +120,28 @@ function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext): Check
 
 /** Applies one action. Throws ActionError (or Error from the rules) when it can't happen. */
 export function applyAction(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
+  let next = applyOne(enc, session, rs, action, ctx);
+  // Lock games: once the bolt is drawn (picked, raked or opened by the GM) every pin, ward and bolt is open.
+  if (!session.root && next.root && S.lockRules(rs)) next = S.openWholeLock(enc, next, rs);
+  // Victory objectives are re-checked after every action.
+  if (action.type !== 'reset') next = S.checkObjectives(enc, next, rs, ctx.now ? new Date(ctx.now) : new Date());
   // Lock games: passive Perception gets a look after every action.
-  return S.passiveSpot(enc, applyOne(enc, session, rs, action, ctx), rs);
+  return S.passiveSpot(enc, next, rs);
 }
 
 function applyOne(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
   if (!allowed(ctx.role, action)) throw new ActionError(ctx.role === 'spectator' ? 'Spectators can only watch' : 'Only the GM can do that');
   if (ctx.role === 'hacker' && (!ctx.actor || !session.hackers[ctx.actor])) throw new ActionError('You are not a hacker in this session');
+  // Picking, forcing or working a puzzle means this lockpicker has started on the lock.
+  if (action.type === 'hack' || action.type === 'force' || action.type === 'solvePuzzle') {
+    const who = ctx.role === 'gm' ? ((action as { check?: CheckInput }).check?.actor ?? ctx.actor) : ctx.actor;
+    const next = applyOneInner(enc, session, rs, action, ctx);
+    return S.markPicker(next, who);
+  }
+  return applyOneInner(enc, session, rs, action, ctx);
+}
+
+function applyOneInner(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
   const o = { rng: ctx.rng, now: ctx.now ?? Date.now() };
   const actor = ctx.actor;
   const c = (check: CheckInput) => prepareCheck(rs, check, ctx);
@@ -167,6 +189,12 @@ function applyOne(enc: Encounter, session: Session, rs: Ruleset, action: Action,
       return S.lockoutBypass(enc, session, rs, c(action.check)).session;
     case 'traceFight':
       return S.traceAction(enc, session, rs, c(action.check), o).session;
+    case 'distractPatrol': {
+      const ck = c(action.check);
+      const name = ctx.role === 'spectator' ? ctx.name : ctx.role === 'gm' && !action.check.actor ? String(action.by ?? '').slice(0, 40) : undefined;
+      const actor = ctx.role === 'spectator' || (ctx.role === 'gm' && !action.check.actor) ? undefined : ck.actor;
+      return S.distractPatrol(enc, session, rs, ck, { actor, name }, o).session;
+    }
     case 'disconnect':
       return S.disconnect(session, rs, actor);
     case 'purgeCopy':
@@ -189,6 +217,8 @@ function applyOne(enc: Encounter, session: Session, rs: Ruleset, action: Action,
       return S.gmClearLockout(session, rs);
     case 'gmQuiet':
       return S.gmQuiet(session);
+    case 'gmObjective':
+      return S.gmSetObjective(enc, session, String(action.objectiveId), !!action.done);
     case 'pause':
       return S.setPaused(session, action.which === 'purge' ? 'purge' : 'trace', !!action.paused, o.now);
     case 'gmStopTrace':

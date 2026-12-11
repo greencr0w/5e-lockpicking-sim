@@ -63,9 +63,11 @@ export type TrapTrigger =
   /** The network's failure count reaches the threshold. */
   | 'threshold'
   /** Only when the GM fires it. */
-  | 'manual';
+  | 'manual'
+  /** As soon as the session starts (a patrol already walking its rounds). */
+  | 'start';
 
-export const TRAP_TRIGGERS: TrapTrigger[] = ['fail', 'fail5', 'threshold', 'manual'];
+export const TRAP_TRIGGERS: TrapTrigger[] = ['fail', 'fail5', 'threshold', 'manual', 'start'];
 
 export interface Position {
   x: number;
@@ -119,6 +121,40 @@ export interface NetNode {
   parentId: string | null;
 }
 
+/**
+ * Victory objectives. The same shape as Genesis Terminal (sfhs-public), so the
+ * two tools stay portable: root = the bolt is drawn, open = a part is open,
+ * gm = the GM marks it done.
+ */
+export type ObjectiveKind = 'root' | 'open' | 'control' | 'gm';
+export type RewardKind = 'loot' | 'lore' | 'intel' | 'note';
+export const REWARD_KINDS: { id: RewardKind; label: string }[] = [
+  { id: 'loot', label: 'Loot' },
+  { id: 'lore', label: 'Lore' },
+  { id: 'intel', label: 'Intel' },
+  { id: 'note', label: 'Note' },
+];
+
+/** Something the players gain or learn when an objective is done. */
+export interface Reward {
+  kind: RewardKind;
+  title?: string;
+  text: string;
+}
+
+export interface Objective {
+  id: string;
+  kind: ObjectiveKind;
+  /** The part for open and control objectives. */
+  nodeId?: string;
+  /** What players see as the goal ("Open the strongbox"). Defaults to the part's name. */
+  label?: string;
+  /** Hidden from players until done. */
+  hidden?: boolean;
+  /** Shown to players once this objective is done. Never sent before. */
+  rewards?: Reward[];
+}
+
 export type PuzzleKind = 'runes' | 'rings' | 'riddle' | 'sigil' | 'elements' | 'dial' | 'wards' | 'levers';
 /**
  * and: the check and the puzzle are both needed.
@@ -162,8 +198,12 @@ export interface Encounter {
   failureThreshold: number;
   /** Whether players can see the DC of discovered nodes. */
   showDcsToPlayers: boolean;
-  /** Lock games: what lies behind the lock, shown to players once the bolt is drawn. */
+  /** Lock games: what lies behind the lock, shown to players once the challenge is won (the run's payload). */
   loot?: string;
+  /** Victory objectives. None set: drawing the bolt wins, as before. */
+  objectives?: Objective[];
+  /** Win when all objectives are done (default) or any one. */
+  objectiveMode?: 'all' | 'any';
   createdAt: string;
   updatedAt: string;
 }
@@ -248,6 +288,10 @@ export interface HackerState {
   passivePerception?: number;
   /** Lock games: the picks this lockpicker carries. Missing means standard thieves' tools. */
   tools?: ToolQuality;
+  /** Lock games: Dexterity modifier. When set, pick checks fill in Dex + proficiency as the bonus. */
+  dexMod?: number | null;
+  /** Lock games: thieves' tools proficiency. Expertise doubles the proficiency bonus (`proficiency`). */
+  toolProf?: 'none' | 'proficient' | 'expertise';
 }
 
 export type ToolQuality = 'standard' | 'masterwork' | 'dwarven' | 'bent' | 'improvised';
@@ -310,4 +354,12 @@ export interface Session {
   mimicAwake?: boolean;
   /** Lock games: a gnomish spring has already jabbed. */
   springSprung?: boolean;
+  /** Lock games: lockpickers who have started working the lock (picked, forced or tried a puzzle). */
+  pickers?: string[];
+  /** Ids of objectives done so far. */
+  objectivesDone?: string[];
+  /** Set once the challenge is won. */
+  complete?: { at: string; round: number } | null;
+  /** Lock games: times the patrol has been drawn off. Each one makes them more suspicious (DC +1). */
+  distractions?: number;
 }

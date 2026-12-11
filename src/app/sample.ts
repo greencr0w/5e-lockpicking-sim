@@ -48,7 +48,8 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     ['sale', 'data', 'pin3', 1420, 480, { name: 'Bill of Sale', tier: 3, content: 'Sold: one child of the Vahn house, to the Red Hand. Paid in full.' }],
     ['falseset', 'fake-shell', 'pin3', 1600, 480, { name: 'False Set', tier: 3, guardKeys: ['sale'], content: 'Sold: one cart and two mules, to the Red Hand. Paid in full.' }],
     ['acid', 'wipe', 'pin3', 1420, 640, { name: 'Acid Vial', tier: 2, trigger: 'fail', guardKeys: ['sale'] }],
-    ['patrol', 'trace', 'pin3', 1600, 640, { name: 'Night Watch Patrol', tier: 2, variant: 'located', guardKeys: ['pin3'] }],
+    // The patrol is separate from the lock: it walks its rounds from the start.
+    ['patrol', 'trace', 'entry', 160, 640, { name: 'Night Watch Patrol', tier: 2, variant: 'located' }],
     ['guardian', 'threat', 'pin3', 1240, 640, { name: 'Animated Lock', tier: 3, guardKeys: ['bolt'] }],
     ['blade', 'shockgrid', 'pin3', 1060, 800, { name: 'Scything Blade', tier: 2, guardKeys: ['bolt'], trigger: 'fail5' }],
   ];
@@ -64,5 +65,18 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     enc = r.encounter;
     ids[key] = r.node.id;
   }
-  return { ...enc, loot: 'Three iron-bound chests: 640 gp in mixed coin, a ledger of debts owed by half the city council, and a signet ring of House Vahn.' };
+  const objectives: Encounter['objectives'] = [
+    { id: 'goal-bolt', kind: 'root', label: 'Draw the main bolt' },
+    {
+      id: 'goal-sale',
+      kind: 'open',
+      nodeId: ids.sale!,
+      label: 'Find proof of the Vahn sale',
+      rewards: [
+        { kind: 'lore', title: 'The Red Hand', text: 'The Red Hand is no street gang: its seal matches the one on the magistrate\'s own warrants.' },
+        { kind: 'loot', title: 'Bill of Sale', text: 'Signed and sealed. Enough to hang the moneylender, or to bargain with.' },
+      ],
+    },
+  ];
+  return { ...enc, objectives, loot: 'Three iron-bound chests: 640 gp in mixed coin, a ledger of debts owed by half the city council, and a signet ring of House Vahn.' };
 }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { play, playFor } from '../sound';
 import { fxFor, trigger } from '../fx';
-import { PUZZLE_KINDS, TOOL_QUALITY, isCountermeasure } from '../../engine';
-import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
+import { PUZZLE_KINDS, TOOL_QUALITY, isCountermeasure, pickBonus } from '../../engine';
+import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode, ViewObjective } from '../../engine';
 import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
@@ -27,6 +27,8 @@ const BLOCK_TEXT: Record<string, string> = {
   'locked-out': 'The lock is jammed.',
   puzzle: 'Solve the puzzle to go on.',
   disconnected: 'This picker has stepped away from the lock.',
+  patrol: 'A patrol cannot be picked. Distract it from the patrol panel at the top.',
+  threat: 'A guardian. It only matters if it wakes.',
 };
 
 /** How much noise the party has made, as a row of notches that fill toward the watch. */
@@ -191,7 +193,7 @@ export function Console({
         </span>
         {view.root && <span className="chip chip--good">LOCK OPEN</span>}
         {view.rank === 'member' && <span className="chip chip--good">ARCANE LOCK SUPPRESSED</span>}
-        {view.daemonActive && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">ARCANE LOCK +10</span>}
+        {view.daemonActive && !view.root && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">ARCANE LOCK +10</span>}
         {(view.noiseLimit ?? 0) > 0 && <NoiseMeter noise={view.noise ?? 0} limit={view.noiseLimit!} alerted={!!view.noiseAlerted} />}
         {gm && (view.noise ?? 0) > 0 && (
           <button className="btn" title="Let the halls fall quiet: the noise meter goes back to empty" onClick={() => act({ type: 'gmQuiet' })}>
@@ -239,6 +241,7 @@ export function Console({
         {toolbarExtra}
       </div>
 
+      <Victory view={view} />
       <Alerts
         view={view}
         gm={gm}
@@ -253,6 +256,7 @@ export function Console({
           lockoutBypass: check((c) => ({ type: 'lockoutBypass', check: c })),
           clearLockout: () => act({ type: 'gmClearLockout' }),
           traceFight: check((c) => ({ type: 'traceFight', check: c })),
+          distract: (c, who) => dispatch({ type: 'distractPatrol', check: { ...c, actor: who.actor }, ...(who.by ? { by: who.by } : {}) }),
           disconnect: () => act({ type: 'disconnect' }),
           pause: (which, paused) => act({ type: 'pause', which, paused }),
           stopTrace: () => act({ type: 'gmStopTrace' }),
@@ -334,6 +338,7 @@ export function Console({
                   : 'Select a part to pick it or look at it.'}
               </p>
             )}
+            <Goals view={view} gm={gm} onGm={(id, done) => act({ type: 'gmObjective', objectiveId: id, done })} />
             {view.copied.length > 0 && (
               <details className="panel">
                 <summary>Grabbed ({view.copied.length})</summary>
@@ -379,10 +384,195 @@ export function Console({
   );
 }
 
+const REWARD_LABEL: Record<string, string> = { loot: 'Loot', lore: 'Lore', intel: 'Intel', note: 'Note' };
+
+/** Rewards as cards: kind, optional title, text. */
+function Rewards({ rewards }: { rewards: NonNullable<ViewObjective['rewards']> }) {
+  return (
+    <>
+      {rewards.map((r, i) => (
+        <div key={i} className={`reward reward--${r.kind}`}>
+          <p className="reward__title">
+            {REWARD_LABEL[r.kind] ?? r.kind}
+            {r.title ? `: ${r.title}` : ''}
+          </p>
+          {r.text && <p className="reward__text">{r.text}</p>}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The challenge is won: a card over the lock once every goal is done (or the bolt
+ * is drawn when the lock has no goals), with the goals' reveals and what lies
+ * behind the lock. Dismissed per win.
+ */
+function Victory({ view }: { view: View }) {
+  const win = [...view.log].reverse().find((l) => l.event === 'victory');
+  const key = `lps.victory.${view.encounterName}`;
+  const [seen, setSeen] = useState<string>(() => sessionStorage.getItem(key) ?? '');
+  if (!view.complete) return null;
+  const stamp = view.complete.at;
+  const dismiss = () => {
+    setSeen(stamp);
+    try {
+      sessionStorage.setItem(key, stamp);
+    } catch {
+      /* private mode */
+    }
+  };
+  if (seen === stamp) {
+    return (
+      <div className="victory-strip" role="status">
+        <strong>CHALLENGE COMPLETE</strong> {view.objectives?.length ? 'Every goal is done.' : 'The lock is open.'}
+      </div>
+    );
+  }
+  const summary = win?.text.replace(/^VICTORY: /, '') ?? '';
+  const rewards = (view.objectives ?? []).filter((o) => o.done).flatMap((o) => o.rewards ?? []);
+  return (
+    <div className="victory" role="dialog" aria-modal="true" aria-label="Challenge complete" onClick={dismiss}>
+      <div className="victory__card" onClick={(e) => e.stopPropagation()}>
+        <p className="victory__eyebrow">Challenge complete</p>
+        <h2 className="victory__title">{view.objectives?.length ? 'Victory' : 'The lock is open'}</h2>
+        {summary && <p className="victory__summary">{summary.charAt(0).toUpperCase() + summary.slice(1)}</p>}
+        {rewards.length > 0 && (
+          <div className="victory__rewards">
+            <Rewards rewards={rewards} />
+          </div>
+        )}
+        {view.loot && (
+          <div className="victory__loot">
+            <p className="victory__loot-title">Behind the lock</p>
+            <p>{view.loot}</p>
+          </div>
+        )}
+        <button className="btn btn--primary" autoFocus onClick={dismiss}>
+          Onward
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The goals for this lock, ticked off as they're done, with what each revealed. */
+function Goals({ view, gm, onGm }: { view: View; gm: boolean; onGm(id: string, done: boolean): void }) {
+  const list = view.objectives ?? [];
+  if (!list.length) return null;
+  return (
+    <details className="panel goals" open>
+      <summary>
+        Goals ({list.filter((o) => o.done).length}/{list.length})
+      </summary>
+      {list.map((o) => (
+        <div key={o.id} className={`goal ${o.done ? 'is-done' : ''}`}>
+          <div className="row">
+            {gm && o.kind === 'gm' ? (
+              <label className="check">
+                <input type="checkbox" checked={o.done} onChange={(e) => onGm(o.id, e.target.checked)} /> {o.label}
+              </label>
+            ) : (
+              <span>
+                {o.done ? '✓' : '○'} {o.label}
+              </span>
+            )}
+            {gm && o.hidden && <span className="chip" title="Players learn of it when it's done">secret</span>}
+          </div>
+          {o.rewards && (o.done || gm) && (
+            <div className={o.done ? '' : 'goal__pending'}>
+              {!o.done && <p className="hint">Revealed when done:</p>}
+              <Rewards rewards={o.rewards} />
+            </div>
+          )}
+        </div>
+      ))}
+    </details>
+  );
+}
+
+/**
+ * Distract the patrol. Before anyone starts on the lock, anyone may (usually
+ * the lockpicker). Once picking starts, lockpickers are busy, and the others
+ * (other characters or watchers) may go once enough parts are open.
+ */
+function DistractPatrol({
+  view,
+  gm,
+  hacker,
+  ruleset,
+  onSubmit,
+}: {
+  view: View;
+  gm: boolean;
+  hacker?: HackerState;
+  ruleset: Ruleset;
+  onSubmit(c: CheckInput, who: { actor?: string; by?: string }): void;
+}) {
+  const p = view.patrol!;
+  const tooSoon = p.started && p.partsOpen <= p.after;
+  const busy = (id: string) => p.pickers.includes(id);
+  const free = view.hackers.filter((h) => !busy(h.id));
+  const [pick, setPick] = useState<string>(() => (p.started ? (free[0]?.id ?? 'other') : (view.hackers[0]?.id ?? 'other')));
+  const [by, setBy] = useState('');
+  const rule = p.started
+    ? tooSoon
+      ? `The lockpicker is busy. The others can slip away to distract the patrol once more than ${p.after} parts are open (${p.partsOpen} so far).`
+      : 'The lockpicker is busy, but the others can slip away and draw the patrol off.'
+    : 'Nobody has started on the lock yet: distract the patrol now to buy time.';
+  const status = `${p.distractions ? `Distracted ${p.distractions} time${p.distractions === 1 ? '' : 's'}; they are growing suspicious. ` : ''}`;
+
+  let reason: string | null = null;
+  let who: { actor?: string; by?: string } = {};
+  let picker: React.ReactNode = null;
+  if (gm) {
+    picker = (
+      <label className="inline-form">
+        Who goes{' '}
+        <select value={pick} onChange={(e) => setPick(e.target.value)}>
+          {view.hackers.map((h) => (
+            <option key={h.id} value={h.id}>
+              {h.name}
+              {p.started && busy(h.id) ? ' (busy picking)' : ''}
+            </option>
+          ))}
+          <option value="other">Someone else</option>
+        </select>
+        {pick === 'other' && <input aria-label="Name" placeholder="Name" value={by} maxLength={40} onChange={(e) => setBy(e.target.value)} />}
+      </label>
+    );
+    if (pick === 'other') who = { by: by || 'Someone' };
+    else who = { actor: pick };
+    if (p.started && pick !== 'other' && busy(pick)) reason = 'That character is busy at the lock.';
+    else if (tooSoon) reason = rule;
+  } else if (hacker) {
+    who = { actor: hacker.id };
+    if (p.started && busy(hacker.id)) reason = 'You are busy at the lock. Someone else must draw the patrol off.';
+    else if (tooSoon) reason = rule;
+  } else if (tooSoon) reason = rule;
+
+  return (
+    <details>
+      <summary>Distract the patrol (+{p.rounds} rounds each time)</summary>
+      <p className="hint">
+        {status}
+        {rule}
+      </p>
+      {picker}
+      {reason ? (
+        <p className="hint">{reason}</p>
+      ) : (
+        <CheckForm ruleset={ruleset} title="Distract the patrol" check={ruleset.checks.traceEvade} dc={p.dc} onSubmit={(c) => onSubmit(c, who)} feedback={hacker?.feedback} />
+      )}
+    </details>
+  );
+}
+
 interface AlertActions {
   lockoutBypass(c: CheckInput): void;
   clearLockout(): void;
   traceFight(c: CheckInput): void;
+  distract(c: CheckInput, who: { actor?: string; by?: string }): void;
   disconnect(): void;
   pause(which: 'trace' | 'purge', paused: boolean): void;
   stopTrace(): void;
@@ -450,10 +640,11 @@ function Alerts({
         <div className="alert alert--danger" role="alert">
           <strong>PATROL</strong> <span className="clock">{clockText(view.trace, now)}</span>
           {view.trace.paused && <span>(paused)</span>}
-          {canAct && <><details>
+          {view.patrol && <DistractPatrol view={view} gm={gm} hacker={hacker} ruleset={ruleset} onSubmit={act.distract} />}
+          {canAct && <>{!view.patrol && <details>
             <summary>Keep quiet (slow them)</summary>
             <CheckForm ruleset={ruleset} title="Keep quiet" check={ruleset.checks.traceEvade} dc={view.trace.dc} onSubmit={act.traceFight} modifiers={modifiers} feedback={hacker?.feedback} />
-          </details>
+          </details>}
           <button className="btn" onClick={act.disconnect}>
             Step away
           </button></>}
@@ -637,6 +828,7 @@ function NodePanel({
             modifiers={node.type === 'skill' || node.puzzle?.mode === 'hints' ? undefined : modifiers}
             feedback={hacker?.feedback}
             preset={node.puzzle ? undefined : view.autoModifiers}
+            suggestedBonus={node.puzzle?.mode !== 'hints' && checkLabel(ruleset, node, skill) === ruleset.checks.hack ? pickBonus(hacker) : null}
           />
         </>
       )}
@@ -683,7 +875,7 @@ function NodePanel({
           </details>
         </div>
       )}
-      {canAct && isCountermeasure(node.type) && !node.erased && !node.gm?.disarmed && (
+      {canAct && isCountermeasure(node.type) && node.type !== 'trace' && !node.unlocked && !node.erased && !node.gm?.disarmed && (
         <div className="btn-row">
           <button className="btn" title="Ends a magical trap such as a glyph. Mundane traps are unaffected." onClick={act.dispel}>
             Cast Dispel Magic
@@ -699,7 +891,7 @@ function NodePanel({
               ? BLOCK_TEXT.disconnected
               : gm && !node.gm?.discovered
                 ? BLOCK_TEXT['not-discovered']
-                : BLOCK_TEXT['parent-locked']}
+                : (node.block && BLOCK_TEXT[node.block]) || BLOCK_TEXT['parent-locked']}
         </p>
       )}
 
@@ -815,7 +1007,7 @@ function Hackers({
   gm: boolean;
   ruleset: Ruleset;
   onAdd(): void;
-  onUpdate(id: string, p: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>>): void;
+  onUpdate(id: string, p: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools' | 'dexMod' | 'toolProf'>>): void;
   onRemove(id: string): void;
   onReconnect(id: string): void;
 }) {
@@ -840,6 +1032,12 @@ function Hackers({
                 <span className={h.status === 'connected' ? 'hint' : 'chip chip--danger'}>{h.status === 'connected' ? 'at the lock' : 'stepped away'}</span>
                 {h.feedback && <span className="chip chip--warn">POISONED</span>}
                 {h.reliableTalent && <span className="chip" title="Reliable Talent">RT</span>}
+                {pickBonus(h) && (
+                  <span className="chip" title={`Thieves' tools: ${pickBonus(h)!.note}`}>
+                    Pick {pickBonus(h)!.value >= 0 ? '+' : ''}
+                    {pickBonus(h)!.value}
+                  </span>
+                )}
                 {h.tools && h.tools !== 'standard' && (
                   <span className={`chip ${(TOOL_QUALITY.find((t) => t.id === h.tools)?.bonus ?? 0) < 0 ? 'chip--warn' : ''}`} title={TOOL_QUALITY.find((t) => t.id === h.tools)?.help}>
                     {TOOL_QUALITY.find((t) => t.id === h.tools)?.label}
@@ -862,6 +1060,20 @@ function Hackers({
                       Picks <input type="number" value={h.cp} onChange={(e) => onUpdate(h.id, { cp: Number(e.target.value) || 0 })} />
                     </label>
                   )}
+                  <label title="Dexterity modifier. With it set, pick checks fill in Dex + proficiency as the bonus. Leave blank to type bonuses by hand.">
+                    Dex mod <input type="number" value={h.dexMod ?? ''} placeholder="—" onChange={(e) => onUpdate(h.id, { dexMod: e.target.value === '' ? null : Number(e.target.value) || 0 })} />
+                  </label>
+                  <label title="Proficiency bonus (+2 at levels 1-4, +3 at 5-8, +4 at 9-12, +5 at 13-16, +6 at 17-20).">
+                    Prof. bonus <input type="number" value={h.proficiency} onChange={(e) => onUpdate(h.id, { proficiency: Number(e.target.value) || 0 })} />
+                  </label>
+                  <label title="Thieves' tools proficiency. Expertise (rogues, some feats) doubles the proficiency bonus.">
+                    Thieves' tools{' '}
+                    <select value={h.toolProf ?? 'proficient'} onChange={(e) => onUpdate(h.id, { toolProf: e.target.value as HackerState['toolProf'] })}>
+                      <option value="none">Not proficient</option>
+                      <option value="proficient">Proficient</option>
+                      <option value="expertise">Expertise</option>
+                    </select>
+                  </label>
                   <label title="Passive Wisdom (Perception). Hidden traps at or below it are spotted without a search.">
                     Passive Perc. <input type="number" value={h.passivePerception ?? ''} placeholder="—" onChange={(e) => onUpdate(h.id, { passivePerception: e.target.value === '' ? 0 : Number(e.target.value) || 0 })} />
                   </label>
