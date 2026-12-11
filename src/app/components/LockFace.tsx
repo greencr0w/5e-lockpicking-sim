@@ -78,6 +78,16 @@ export function LockFace({
           <path d="M49 156 L63 156 L60 186 L52 186 Z" />
         </g>
 
+        {/* Bolt (drawn under the pins so a drawn bolt never covers one) */}
+        {bolts.length > 0 || pins.length > 0 ? (
+          <g className={`lf-bolt ${boltOpen ? 'is-open' : ''}`} onClick={() => bolts[0] && onSelect(bolts[0].id)} role="button" aria-label={boltOpen ? 'Bolt drawn' : 'Bolt shot'}>
+            <rect x={width - 150} y={140} width={110} height={34} fill="url(#lf-brass)" className="lf-bolt__bar" />
+            <rect x={width - 40} y={130} width={18} height={54} className="lf-strike" />
+            <text x={width - 95} y={256} className="lf-label">
+              {bolts[0]?.name ?? 'Bolt'}
+            </text>
+          </g>
+        ) : null}
         {pins.map((p, i) => {
           const x = left + i * CH;
           const set = p.unlocked;
@@ -144,16 +154,6 @@ export function LockFace({
           );
         })()}
 
-        {/* Bolt */}
-        {bolts.length > 0 || pins.length > 0 ? (
-          <g className={`lf-bolt ${boltOpen ? 'is-open' : ''}`} onClick={() => bolts[0] && onSelect(bolts[0].id)} role="button" aria-label={boltOpen ? 'Bolt drawn' : 'Bolt shot'}>
-            <rect x={width - 150} y={140} width={110} height={34} fill="url(#lf-brass)" className="lf-bolt__bar" />
-            <rect x={width - 40} y={130} width={18} height={54} className="lf-strike" />
-            <text x={width - 95} y={256} className="lf-label">
-              {bolts[0]?.name ?? 'Bolt'}
-            </text>
-          </g>
-        ) : null}
         {view.mimicAwake && <MimicMouth cx={56} cy={158} />}
         {view.lockout && (
           <text x={width / 2} y={24} className="lf-jammed">

@@ -1665,3 +1665,31 @@ export function distractPatrol(
   if (countdownLeft(t, now) <= 0) traceFinal(enc, s, rs, opts);
   return { session: s, result };
 }
+
+/** True for lock rulesets (they have a noise meter); the hacking fixture keeps hacking behaviour. */
+export function lockRules(rs: Ruleset): boolean {
+  return rs.settings.some((d) => d.key === 'noiseLimit');
+}
+
+/**
+ * The bolt is drawn: every pin, ward and bolt counts as open, so whatever sits
+ * behind them (contents, mechanisms, traps on them) can be reached. In the
+ * hacking sim root access still leaves the network to walk; a physical lock that
+ * is open is open.
+ */
+export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Session {
+  const parts = enc.nodes.filter((n) => (n.type === 'directory' || n.type === 'firewall' || n.type === 'root') && !isOpen(session, n.id));
+  if (!parts.length) return session;
+  const s = clone(session);
+  const found: NetNode[] = [];
+  for (const n of parts) {
+    const ns = st(s, n);
+    ns.unlocked = true;
+    delete ns.decoy;
+    if (!n.hidden || ns.discovered) ns.discovered = true;
+  }
+  for (const n of parts) found.push(...cascadeDiscover(enc, s, n.id));
+  found.push(...cascadeDiscover(enc, s, entryNode(enc).id));
+  logDiscovered(s, rs, found);
+  return s;
+}

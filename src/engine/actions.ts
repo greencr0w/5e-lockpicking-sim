@@ -119,8 +119,11 @@ function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext): Check
 
 /** Applies one action. Throws ActionError (or Error from the rules) when it can't happen. */
 export function applyAction(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
+  let next = applyOne(enc, session, rs, action, ctx);
+  // Lock games: once the bolt is drawn (picked, raked or opened by the GM) every pin, ward and bolt is open.
+  if (!session.root && next.root && S.lockRules(rs)) next = S.openWholeLock(enc, next, rs);
   // Lock games: passive Perception gets a look after every action.
-  return S.passiveSpot(enc, applyOne(enc, session, rs, action, ctx), rs);
+  return S.passiveSpot(enc, next, rs);
 }
 
 function applyOne(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {

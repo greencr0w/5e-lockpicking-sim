@@ -27,6 +27,8 @@ const BLOCK_TEXT: Record<string, string> = {
   'locked-out': 'The lock is jammed.',
   puzzle: 'Solve the puzzle to go on.',
   disconnected: 'This picker has stepped away from the lock.',
+  patrol: 'A patrol cannot be picked. Distract it from the patrol panel at the top.',
+  threat: 'A guardian. It only matters if it wakes.',
 };
 
 /** How much noise the party has made, as a row of notches that fill toward the watch. */
@@ -763,7 +765,7 @@ function NodePanel({
           </details>
         </div>
       )}
-      {canAct && isCountermeasure(node.type) && !node.erased && !node.gm?.disarmed && (
+      {canAct && isCountermeasure(node.type) && node.type !== 'trace' && !node.unlocked && !node.erased && !node.gm?.disarmed && (
         <div className="btn-row">
           <button className="btn" title="Ends a magical trap such as a glyph. Mundane traps are unaffected." onClick={act.dispel}>
             Cast Dispel Magic
@@ -779,7 +781,7 @@ function NodePanel({
               ? BLOCK_TEXT.disconnected
               : gm && !node.gm?.discovered
                 ? BLOCK_TEXT['not-discovered']
-                : BLOCK_TEXT['parent-locked']}
+                : (node.block && BLOCK_TEXT[node.block]) || BLOCK_TEXT['parent-locked']}
         </p>
       )}
 

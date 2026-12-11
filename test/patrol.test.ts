@@ -24,7 +24,7 @@ function lock(settings: Record<string, number | string | boolean> = {}) {
 }
 
 const gm = { role: 'gm' as const };
-const pick = (enc: Encounter, s: Session, id: string, actor = 'h1') => applyAction(enc, s, rs, { type: 'hack', nodeId: id, check: t(30, actor) }, gm);
+const pick = (enc: Encounter, s: Session, id: string, actor = 'h1') => applyAction(enc, s, rs, { type: 'hack', nodeId: id, check: t(15, actor) }, gm);
 const distract = (enc: Encounter, s: Session, total: number, actor?: string, by?: string) =>
   applyAction(enc, s, rs, { type: 'distractPatrol', check: t(total, actor), ...(by ? { by } : {}) }, gm);
 
@@ -114,5 +114,29 @@ describe('Arcane Lock', () => {
     const ctx = { encounter: enc, session: s };
     expect(rs.nodeDc(pin.node, ctx)).toBe(20);
     expect(rs.nodeDc(needle.node, ctx)).toBe(10);
+  });
+});
+
+describe('an open lock is open', () => {
+  it('raking the lock open sets every pin and draws the bolt, so what lies behind can be reached', () => {
+    const { enc, s, ids } = lock();
+    let e2 = enc;
+    const bolt = addNode(e2, 'root', { name: 'Bolt', tier: 1, parentId: ids.p4 });
+    e2 = bolt.encounter;
+    const box = addNode(e2, 'data', { name: 'Box', tier: 1, parentId: bolt.node.id, content: 'gold' });
+    e2 = box.encounter;
+    const s0 = startSession(e2, rs);
+    const raked = applyAction(e2, s0, rs, { type: 'hack', nodeId: ids.p1!, check: t(30) }, gm);
+    expect(raked.root).toBe(true);
+    for (const k of ['p2', 'p3', 'p4']) expect(raked.nodes[ids[k]!]?.unlocked).toBe(true);
+    expect(raked.nodes[bolt.node.id]?.unlocked).toBe(true);
+    expect(raked.nodes[box.node.id]?.discovered).toBe(true);
+    expect(buildView(e2, raked, rs).nodes.find((n) => n.id === box.node.id)).toBeTruthy();
+    void s;
+  });
+
+  it('a patrol says why it cannot be picked', () => {
+    const { enc, s, ids } = lock();
+    expect(buildView(enc, s, rs).nodes.find((n) => n.id === ids.patrol)?.block).toBe('patrol');
   });
 });

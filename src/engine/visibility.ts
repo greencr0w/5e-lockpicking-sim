@@ -43,6 +43,8 @@ export interface ViewNode {
   position: Position;
   /** True if the hacker could attempt it now. */
   hackable: boolean;
+  /** Why it can't be attempted now, when it can't ('patrol' for a patrol, which is distracted instead). */
+  block?: string | null;
   /** Skill or tool id for skill nodes. */
   skill: string | null;
   /** Root access can open it without a check. */
@@ -157,6 +159,7 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
         parentId: n.parentId && visible.has(n.parentId) ? n.parentId : null,
         position: { ...n.position },
         hackable: ns.discovered && !(n.type === 'trace' && patrols) && attemptBlock(enc, session, n.id) === null,
+        block: n.type === 'trace' && patrols ? 'patrol' : attemptBlock(enc, session, n.id),
         skill: n.type === 'skill' ? n.skill : null,
         rootOpenable: ns.discovered && !(n.type === 'trace' && patrols) && canRootOpen(enc, session, n.id),
         erased: !!ns.erased,
