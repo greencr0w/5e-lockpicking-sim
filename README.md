@@ -27,6 +27,10 @@ This repository started as a copy of [greencr0w/sfhs-public](https://github.com/
 - Poison needle: 1 piercing + 2d10 poison, DC 15 Constitution save or poisoned for 1 hour.
 - Modifiers: Help, Xanathar's Sleight of Hand + tools option (advantage); improvised tools, darkness, Mage Hand at range, poisoned (disadvantage); rushing in combat (DC +5 or disadvantage).
 
+## Sound and atmosphere
+
+Every sound is made in the browser with Web Audio, so there are no sound files to license: pins clicking home, the pick slipping, the bolt drawing back, a pick snapping, blades and needles, the alarm bell, the patrol's footsteps, acid hissing, Knock's shimmer and a quill scratching each line into the chronicle. Between actions the room breathes: draughts make the candle gutter, dust sifts from the beams, water drips and a bell tolls far off. **Effects** in the top bar holds Candlelight, the atmosphere level (off, subtle, intense), Reduce motion, volume and buttons to try each effect. Effects are short and dim, with no bright flashes; Reduce motion turns them all off, and the player window never plays ambient sounds so a second screen doesn't double them.
+
 ## Licence
 
 CC BY-SA 4.0, inherited from the projects above. See [LICENSE](LICENSE).

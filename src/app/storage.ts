@@ -132,12 +132,19 @@ export function lastExport(): string | null {
 
 export interface Prefs {
   reduceMotion: boolean;
+  /** Candlelight (the key is older than the theme). */
   scanlines: boolean;
+  sound: boolean;
+  volume: number;
+  /** Candle gusts, dust and event effects. */
+  atmosphere: 'off' | 'subtle' | 'intense';
+  /** Button taps and the quill scratching as the chronicle is written. */
+  uiSounds: boolean;
 }
 
 export function loadPrefs(): Prefs {
   const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  return { reduceMotion: reduce, scanlines: true, ...(read<Partial<Prefs>>(K.prefs) ?? {}) };
+  return { reduceMotion: reduce, scanlines: true, sound: true, volume: 0.5, atmosphere: 'subtle', uiSounds: true, ...(read<Partial<Prefs>>(K.prefs) ?? {}) };
 }
 
 export function savePrefs(p: Prefs) {

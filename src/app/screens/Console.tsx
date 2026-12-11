@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { play, playFor } from '../sound';
+import { fxFor, trigger } from '../fx';
 import { isCountermeasure } from '../../engine';
 import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
 import { CheckForm, SecretRolls } from '../components/HackPanel';
@@ -80,12 +82,24 @@ export function Console({
   useEffect(() => {
     const fresh = view.log.filter((l) => l.id > lastLogId.current);
     lastLogId.current = view.log.at(-1)?.id ?? lastLogId.current;
+    const events = fresh.map((l) => l.event);
+    if (prefs.sound && fresh.length) playFor(events, { quill: prefs.uiSounds });
+    const fx = fxFor(events);
+    if (fx) trigger(fx.kind, fx.strength);
     const hit = [...fresh].reverse().find((l) => (l.event === 'hack-success' || l.event === 'hack-failure') && l.nodeId);
     if (!hit) return;
     setFlash({ id: hit.nodeId!, kind: hit.event === 'hack-success' ? 'success' : 'failure' });
     const t = setTimeout(() => setFlash(null), 900);
     return () => clearTimeout(t);
   }, [view.log]);
+
+  // Tools come out as the lock is approached.
+  useEffect(() => {
+    if (prefs.sound) play('keyring');
+    trigger('gust', 1);
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Redraw real-time clocks.
   const running = [view.trace, view.purge].some((c) => c && c.unit === 'seconds' && !c.paused);
@@ -154,7 +168,15 @@ export function Console({
         {view.rank === 'member' && <span className="chip chip--good">ARCANE LOCK SUPPRESSED</span>}
         {view.daemonActive && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">ARCANE LOCK +10</span>}
         {canAct && (
-          <button className="btn" title="Reveals Arcane Locks and every part marked magical" onClick={() => act({ type: 'detectMagic' })}>
+          <button
+            className="btn"
+            title="Reveals Arcane Locks and every part marked magical"
+            onClick={() => {
+              act({ type: 'detectMagic' });
+              if (prefs.sound) play('magic');
+              trigger('arcane', 1);
+            }}
+          >
             <Icon name="special/search" /> Detect Magic
           </button>
         )}
@@ -217,7 +239,7 @@ export function Console({
               Map
             </button>
           </div>
-          {face ? <LockFace view={view} gm={gm} selectedId={selected} onSelect={setSelected} /> : <NetworkMap items={items} selectedId={selected} onSelect={setSelected} />}
+          {face ? <LockFace view={view} gm={gm} selectedId={selected} onSelect={setSelected} flash={flash} /> : <NetworkMap items={items} selectedId={selected} onSelect={setSelected} />}
         </div>
         <aside className="side">
           <div className="inspector">

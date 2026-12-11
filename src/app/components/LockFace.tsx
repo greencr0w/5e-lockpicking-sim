@@ -9,7 +9,20 @@ import { TYPE_LABEL } from '../labels';
  * (by their place on the map). A false set looks set to players; only the GM sees
  * it marked. Everything else the party has found is listed below as small plates.
  */
-export function LockFace({ view, gm, selectedId, onSelect }: { view: View; gm: boolean; selectedId: string | null; onSelect(id: string | null): void }) {
+export function LockFace({
+  view,
+  gm,
+  selectedId,
+  onSelect,
+  flash,
+}: {
+  view: View;
+  gm: boolean;
+  selectedId: string | null;
+  onSelect(id: string | null): void;
+  /** The last pick result, briefly: sparks at the shear line on a set, the pick slipping on a miss. */
+  flash?: { id: string; kind: 'success' | 'failure' } | null;
+}) {
   const visible = view.nodes.filter((n) => !n.erased);
   const pins = visible.filter((n) => n.type === 'directory' || n.type === 'firewall').sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y);
   const bolts = visible.filter((n) => n.type === 'root');
@@ -94,6 +107,19 @@ export function LockFace({ view, gm, selectedId, onSelect }: { view: View; gm: b
                   DC {p.dc}
                 </text>
               )}
+              {flash?.id === p.id && flash.kind === 'success' && (
+                <g key={`spark-${flash.id}`} className="lf-sparks" pointerEvents="none">
+                  {[-60, -25, 0, 25, 60, 150, 205].map((a, k) => (
+                    <line
+                      key={k}
+                      x1={x + CH / 2}
+                      y1={shear}
+                      x2={x + CH / 2 + Math.cos(((a - 90) * Math.PI) / 180) * (14 + (k % 3) * 5)}
+                      y2={shear + Math.sin(((a - 90) * Math.PI) / 180) * (14 + (k % 3) * 5)}
+                    />
+                  ))}
+                </g>
+              )}
               {falseSet && (
                 <text x={x + CH / 2} y={36} className="lf-false">
                   FALSE
@@ -109,7 +135,7 @@ export function LockFace({ view, gm, selectedId, onSelect }: { view: View; gm: b
           if (i < 0 || pins[i]!.unlocked) return null;
           const px = left + i * CH + CH / 2;
           return (
-            <g className="lf-tools" pointerEvents="none">
+            <g className={`lf-tools ${flash?.kind === 'failure' && flash.id === pins[i]!.id ? 'is-slip' : ''}`} pointerEvents="none">
               <path d={`M18 ${plugBottom - 8} H64 V${plugBottom - 22}`} className="lf-wrench" />
               <path d={`M8 ${plugBottom - 30} L${px - 14} ${plugBottom - 30} Q${px - 4} ${plugBottom - 30} ${px - 2} ${plugBottom - 44}`} className="lf-pick" />
             </g>
