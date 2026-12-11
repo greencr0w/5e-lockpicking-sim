@@ -1,11 +1,11 @@
 import { getNode } from './encounter';
-import { attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
+import { objectiveDone, objectiveLabel, attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
 import { puzzleView } from './puzzle';
 import type { PuzzleView } from './puzzle';
 import { getSetting } from './ruleset';
 import type { Ruleset, SituationModifier } from './ruleset';
 import { isCountermeasure } from './types';
-import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
+import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Objective, Reward, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
 
 /** GM-only facts about a node. Never present in a player's view. */
 export interface GmNodeInfo {
@@ -106,8 +106,21 @@ export interface View {
   loot?: string;
   /** Situation modifiers that always apply here (a rusted or oiled lock), ticked for the picker. */
   autoModifiers?: string[];
+  /** Victory objectives. Players never see a hidden one before it is done, nor any rewards before then. */
+  objectives?: ViewObjective[];
+  /** Set once the challenge is won. */
+  complete?: { at: string; round: number } | null;
   /** Lock games: who may distract the patrol on its way, and how hard it is now. */
   patrol?: PatrolView;
+}
+
+export interface ViewObjective {
+  id: string;
+  kind: Objective['kind'];
+  label: string;
+  done: boolean;
+  hidden?: boolean;
+  rewards?: Reward[];
 }
 
 export interface PatrolView {
@@ -246,7 +259,14 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     needsTreatment: needsTreatment(ruleset, enc, session),
     curse: gm || session.mimicAwake ? lockCurse(ruleset, enc) : 'none',
     mimicAwake: !!session.mimicAwake,
-    ...(enc.loot && (gm || session.root || enc.nodes.some((n) => n.type === 'root' && nodeState(session, n.id).unlocked)) ? { loot: enc.loot } : {}),
+    ...(enc.loot && (gm || session.complete || (!enc.objectives?.length && (session.root || enc.nodes.some((n) => n.type === 'root' && nodeState(session, n.id).unlocked)))) ? { loot: enc.loot } : {}),
+    objectives: (enc.objectives ?? [])
+      .map((o) => {
+        const done = (session.objectivesDone ?? []).includes(o.id) || objectiveDone(enc, session, o);
+        return { id: o.id, kind: o.kind, label: objectiveLabel(enc, o), done, ...(o.hidden ? { hidden: true } : {}), ...((done || gm) && o.rewards?.length ? { rewards: o.rewards.map((r) => ({ ...r })) } : {}) };
+      })
+      .filter((o) => gm || !o.hidden || o.done),
+    complete: session.complete ?? null,
     autoModifiers: ruleset.modifiers(enc).filter((m) => m.id === 'rusted' || m.id === 'oiled').map((m) => m.id),
     ...(patrols && session.trace
       ? {

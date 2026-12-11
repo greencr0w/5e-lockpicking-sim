@@ -2,13 +2,14 @@ import { getSetting, isCountermeasure, NODE_CATEGORY } from '../../engine';
 import type { Encounter, NetNode, NodePatch, Ruleset, TrapTrigger } from '../../engine';
 import { Icon, iconFor } from '../icons';
 import { PuzzleEditor } from './PuzzleEditor';
+import { GoalSettings, NodeGoal } from './ObjectiveEditor';
 import { CATEGORY_LABEL, TYPE_LABEL } from '../labels';
 
 const TYPE_HELP: Record<string, string> = {
   entry: 'The keyhole the picker starts at. Always open.',
   directory: 'A pin or tumbler. Setting it (thieves\' tools at the tier DC) reveals the parts behind it.',
   firewall: 'A ward or spool pin. Its DC is the lock DC plus the ward bonus.',
-  root: 'The bolt. Opening it opens the lock: parts behind it and its traps need no more checks. Use "Needs open first" to make it wait for every pin.',
+  root: 'The bolt. Drawing it opens the lock: every pin and ward counts as open, but traps still need disarming. Use "Needs open first" to make it wait for every pin.',
   data: 'What the lock protects: coins, letters, a hidden drawer. Players read it once open.',
   control: 'Something the lock works: a door, portcullis, shutters. Write what happens when it is used.',
   security: 'Arcane Lock: every other DC is +10 while it is active. Suppressing it (Dispel Magic, Knock, or a check) removes the bonus. Detect Magic always finds it.',
@@ -85,12 +86,15 @@ export function NodeInspector({
   ruleset,
   onChange,
   onDelete,
+  onEncounterChange,
 }: {
   node: NetNode;
   encounter: Encounter;
   ruleset: Ruleset;
   onChange(patch: NodePatch): void;
   onDelete(): void;
+  /** Lock-wide changes from this part's panel (its victory goal). */
+  onEncounterChange?(patch: Partial<Encounter>): void;
 }) {
   const isEntry = node.type === 'entry';
   const cm = isCountermeasure(node.type);
@@ -279,6 +283,7 @@ export function NodeInspector({
         {contentLabel(node)}
         <textarea rows={node.type === 'data' || node.type === 'fake-shell' ? 8 : 3} value={node.content} onChange={(e) => onChange({ content: e.target.value })} />
       </label>
+      {!isEntry && onEncounterChange && <NodeGoal encounter={encounter} nodeId={node.id} nodeName={node.name} onEncounterChange={onEncounterChange} />}
       {!isEntry && (
         <button className="btn btn--danger" onClick={onDelete}>
           Delete part (what hangs off it moves to the lock face)
@@ -353,9 +358,10 @@ export function EncounterSettings({
         );
       })}
       <label className="field">
-        Behind the lock <span className="hint">(players see this once the bolt is drawn: loot, a room, a body)</span>
+        Behind the lock <span className="hint">(players see this on the victory card: loot, a room, a body)</span>
         <textarea rows={3} value={encounter.loot ?? ''} onChange={(e) => onChange({ loot: e.target.value || undefined })} />
       </label>
+      <GoalSettings encounter={encounter} onChange={onChange} />
       <p className="hint">Select a part to edit it. Drag from a part's bottom dot to another part's top dot to hang it behind that part.</p>
     </div>
   );

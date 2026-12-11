@@ -15,6 +15,7 @@ import type {
   LogKind,
   NetNode,
   NodeState,
+  Objective,
   Session,
   ThreatState,
   TimeMode,
@@ -1714,12 +1715,62 @@ export function pickBonus(h: HackerState | undefined): { value: number; note: st
   return { value: h.dexMod + p, note };
 }
 
-/** The lock is open: the challenge is won. Logs a victory line once per opening with how it went. */
-export function victory(enc: Encounter, session: Session): Session {
+/** Victory objectives (same shape as Genesis Terminal). */
+export function objectiveDone(enc: Encounter, s: Session, o: Objective): boolean {
+  switch (o.kind) {
+    case 'root':
+      return s.root;
+    case 'open':
+    case 'control':
+      return !!o.nodeId && !!getNode(enc, o.nodeId) && isOpen(s, o.nodeId);
+    case 'gm':
+      return (s.objectivesDone ?? []).includes(o.id);
+  }
+}
+
+export function objectiveLabel(enc: Encounter, o: Objective): string {
+  if (o.label) return o.label;
+  if (o.kind === 'root') return 'Draw the bolt';
+  const n = o.nodeId ? getNode(enc, o.nodeId) : undefined;
+  return n ? `Open ${n.name}` : 'Objective';
+}
+
+/**
+ * Re-checks the objectives after an action. Logs each newly done objective once,
+ * and the victory once, with how the attempt went. Done stays done.
+ */
+export function checkObjectives(enc: Encounter, session: Session, rs: Ruleset, now = new Date()): Session {
+  const objs = enc.objectives ?? [];
+  if (!objs.length && !lockRules(rs)) return session;
+  const before = new Set(session.objectivesDone ?? []);
+  const fresh = objs.filter((o) => !before.has(o.id) && objectiveDone(enc, session, o));
+  const done = new Set([...before, ...fresh.map((o) => o.id)]);
+  const won =
+    !session.complete &&
+    (objs.length ? (enc.objectiveMode === 'any' ? objs.some((o) => done.has(o.id)) : objs.every((o) => done.has(o.id))) : session.root);
+  if (!fresh.length && !won) return session;
   const s = clone(session);
-  const rounds = s.round;
-  const bits = [`${rounds} round${rounds === 1 ? '' : 's'}`, `${s.failures} failed attempt${s.failures === 1 ? '' : 's'}`];
-  if (s.distractions) bits.push(`the patrol drawn off ${s.distractions} time${s.distractions === 1 ? '' : 's'}`);
-  pushLog(s, 'success', 'victory', `VICTORY: ${enc.name} is open. ${bits.join(', ')}.`);
+  s.objectivesDone = [...before, ...fresh.map((o) => o.id)];
+  for (const o of fresh) pushLog(s, 'success', 'objective-done', `GOAL: ${objectiveLabel(enc, o)}. Done.`);
+  if (won) {
+    s.complete = { at: now.toISOString(), round: s.round };
+    const bits = [`${s.round} round${s.round === 1 ? '' : 's'}`, `${s.failures} failed attempt${s.failures === 1 ? '' : 's'}`];
+    if (s.distractions) bits.push(`the patrol drawn off ${s.distractions} time${s.distractions === 1 ? '' : 's'}`);
+    const what = !objs.length ? `${enc.name} is open` : objs.length === 1 || enc.objectiveMode === 'any' ? 'the goal is done' : 'every goal is done';
+    pushLog(s, 'success', 'victory', `VICTORY: ${what}. ${bits.join(', ')}.`);
+  }
+  return s;
+}
+
+/** GM: mark a GM-judged objective done or not done. */
+export function gmSetObjective(enc: Encounter, session: Session, objectiveId: string, done: boolean): Session {
+  const o = enc.objectives?.find((x) => x.id === objectiveId);
+  if (!o) throw new Error('No such objective');
+  if (o.kind !== 'gm') throw new Error('Only GM objectives are marked by hand');
+  const s = clone(session);
+  const cur = new Set(s.objectivesDone ?? []);
+  if (done) cur.add(o.id);
+  else cur.delete(o.id);
+  s.objectivesDone = [...cur];
   return s;
 }

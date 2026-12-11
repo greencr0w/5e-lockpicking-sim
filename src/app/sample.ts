@@ -65,5 +65,18 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     enc = r.encounter;
     ids[key] = r.node.id;
   }
-  return { ...enc, loot: 'Three iron-bound chests: 640 gp in mixed coin, a ledger of debts owed by half the city council, and a signet ring of House Vahn.' };
+  const objectives: Encounter['objectives'] = [
+    { id: 'goal-bolt', kind: 'root', label: 'Draw the main bolt' },
+    {
+      id: 'goal-sale',
+      kind: 'open',
+      nodeId: ids.sale!,
+      label: 'Find proof of the Vahn sale',
+      rewards: [
+        { kind: 'lore', title: 'The Red Hand', text: 'The Red Hand is no street gang: its seal matches the one on the magistrate\'s own warrants.' },
+        { kind: 'loot', title: 'Bill of Sale', text: 'Signed and sealed. Enough to hang the moneylender, or to bargain with.' },
+      ],
+    },
+  ];
+  return { ...enc, objectives, loot: 'Three iron-bound chests: 640 gp in mixed coin, a ledger of debts owed by half the city council, and a signet ring of House Vahn.' };
 }

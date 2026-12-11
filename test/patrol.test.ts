@@ -201,3 +201,59 @@ describe('victory', () => {
     expect(after.log.filter((l) => l.event === 'victory')).toHaveLength(1);
   });
 });
+
+describe('victory goals', () => {
+  async function withGoals(make: (ids: Record<string, string>) => Encounter['objectives'], mode?: 'any') {
+    const { enc: e0, ids } = lock();
+    const enc: Encounter = { ...e0, objectives: make(ids), ...(mode ? { objectiveMode: mode } : {}), loot: 'A chest' };
+    return { enc, ids, s: startSession(enc, rs) };
+  }
+
+  it('wins when the goal part opens, and keeps rewards from players until then', async () => {
+    const { enc, s, ids } = await withGoals((ids) => [{ id: 'g1', kind: 'open', nodeId: ids.p2!, rewards: [{ kind: 'lore', title: 'Diary', text: 'zq-diary' }] }]);
+    const v0 = buildView(enc, s, rs);
+    expect(v0.objectives?.[0]).toMatchObject({ label: 'Open p2', done: false });
+    expect(v0.objectives?.[0]?.rewards).toBeUndefined();
+    expect(v0.loot).toBeUndefined();
+    expect(JSON.stringify(v0)).not.toContain('zq-diary');
+    let s2 = pick(enc, s, ids.p1!);
+    expect(s2.complete).toBeFalsy();
+    s2 = pick(enc, s2, ids.p2!);
+    expect(s2.complete).toBeTruthy();
+    expect(s2.log.filter((l) => l.event === 'victory')).toHaveLength(1);
+    const v = buildView(enc, s2, rs);
+    expect(v.objectives?.[0]?.rewards?.[0]?.text).toBe('zq-diary');
+    expect(v.loot).toBe('A chest');
+  });
+
+  it('all goals by default, any one when set; secret goals stay hidden until done', async () => {
+    const goals = (ids: Record<string, string>) => [
+      { id: 'a', kind: 'open' as const, nodeId: ids.p1! },
+      { id: 'b', kind: 'gm' as const, label: 'Escape unseen', hidden: true },
+    ];
+    const all = await withGoals(goals);
+    const ids = all.ids;
+    expect(buildView(all.enc, all.s, rs).objectives?.map((o) => o.id)).toEqual(['a']);
+    let s = pick(all.enc, all.s, ids.p1!);
+    expect(s.complete).toBeFalsy();
+    s = applyAction(all.enc, s, rs, { type: 'gmObjective', objectiveId: 'b', done: true }, gm);
+    expect(s.complete).toBeTruthy();
+    expect(buildView(all.enc, s, rs).objectives?.map((o) => o.id)).toEqual(['a', 'b']);
+    const any = await withGoals(goals, 'any');
+    expect(pick(any.enc, any.s, any.ids.p1!).complete).toBeTruthy();
+  });
+
+  it('players cannot tick GM goals', async () => {
+    const { enc, s } = await withGoals(() => [{ id: 'b', kind: 'gm' }]);
+    expect(() => applyAction(enc, s, rs, { type: 'gmObjective', objectiveId: 'b', done: true }, { role: 'hacker', actor: 'h1' })).toThrow();
+  });
+
+  it('survive export and import, and go when their part is deleted', async () => {
+    const { readEncounter, deleteNode } = await import('../src/engine');
+    const { enc, ids } = await withGoals((ids) => [{ id: 'g', kind: 'open', nodeId: ids.p3!, label: 'Get in', rewards: [{ kind: 'loot', text: '50 gp' }] }], 'any');
+    const back = readEncounter(JSON.parse(JSON.stringify(enc)));
+    expect(back.objectives).toEqual(enc.objectives);
+    expect(back.objectiveMode).toBe('any');
+    expect(deleteNode(enc, ids.p3!).objectives).toEqual([]);
+  });
+});

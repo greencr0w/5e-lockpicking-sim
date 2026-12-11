@@ -147,6 +147,7 @@ export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: 
               encounter={encounter}
               ruleset={ruleset}
               onChange={(patch) => apply((e) => updateNode(e, node.id, patch))}
+              onEncounterChange={(patch) => apply((e) => ({ ...e, ...patch, updatedAt: new Date().toISOString() }))}
               onDelete={() => {
                 apply((e) => deleteNode(e, node.id));
                 setSelected(null);

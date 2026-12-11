@@ -705,3 +705,18 @@ body:has(.atmo--gust) .vigil__halo { animation: vigil-halo 0.35s ease-in-out 4; 
 @keyframes victory-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes victory-rise { from { opacity: 0; transform: translateY(18px) scale(0.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .victory, .victory__card { animation: none; } }
+.victory__rewards { text-align: left; margin: 0 0 1rem; }
+.reward { margin: 0 0 0.6rem; padding: 0.5rem 0.7rem; border-left: 3px solid #8a5a2b; background: rgba(120, 80, 30, 0.08); font-family: var(--chronicle); }
+.reward--lore { border-left-color: #5a4a8a; }
+.reward--intel { border-left-color: #2f6a6a; }
+.reward--note { border-left-color: #6b6b6b; }
+.reward p { margin: 0; }
+.reward__title { font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; color: #6b3c12; margin-bottom: 0.2rem !important; }
+.goals .goal { margin: 0.3rem 0; }
+.goals .goal.is-done > .row { color: #e8cf8f; }
+.goals .reward { background: rgba(232, 207, 143, 0.06); color: inherit; }
+.goals .reward__title { color: #c89b5c; }
+.goal__pending { opacity: 0.6; }
+.goal-box { margin: 0.6rem 0; padding: 0.5rem 0.6rem; border: 1px dashed #8a6a2a; }
+.reward-row { margin: 0.4rem 0; }
+.reward-row textarea { width: 100%; }

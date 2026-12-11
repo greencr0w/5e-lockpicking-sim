@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { play, playFor } from '../sound';
 import { fxFor, trigger } from '../fx';
 import { PUZZLE_KINDS, TOOL_QUALITY, isCountermeasure, pickBonus } from '../../engine';
-import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
+import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode, ViewObjective } from '../../engine';
 import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
@@ -338,6 +338,7 @@ export function Console({
                   : 'Select a part to pick it or look at it.'}
               </p>
             )}
+            <Goals view={view} gm={gm} onGm={(id, done) => act({ type: 'gmObjective', objectiveId: id, done })} />
             {view.copied.length > 0 && (
               <details className="panel">
                 <summary>Grabbed ({view.copied.length})</summary>
@@ -383,37 +384,64 @@ export function Console({
   );
 }
 
+const REWARD_LABEL: Record<string, string> = { loot: 'Loot', lore: 'Lore', intel: 'Intel', note: 'Note' };
+
+/** Rewards as cards: kind, optional title, text. */
+function Rewards({ rewards }: { rewards: NonNullable<ViewObjective['rewards']> }) {
+  return (
+    <>
+      {rewards.map((r, i) => (
+        <div key={i} className={`reward reward--${r.kind}`}>
+          <p className="reward__title">
+            {REWARD_LABEL[r.kind] ?? r.kind}
+            {r.title ? `: ${r.title}` : ''}
+          </p>
+          {r.text && <p className="reward__text">{r.text}</p>}
+        </div>
+      ))}
+    </>
+  );
+}
+
 /**
- * The challenge is won: a banner over the lock once the bolt is drawn, with
- * what lies behind it and how the attempt went. Dismissed per opening.
+ * The challenge is won: a card over the lock once every goal is done (or the bolt
+ * is drawn when the lock has no goals), with the goals' reveals and what lies
+ * behind the lock. Dismissed per win.
  */
 function Victory({ view }: { view: View }) {
   const win = [...view.log].reverse().find((l) => l.event === 'victory');
   const key = `lps.victory.${view.encounterName}`;
   const [seen, setSeen] = useState<string>(() => sessionStorage.getItem(key) ?? '');
-  if (!win || !view.root) return null;
+  if (!view.complete) return null;
+  const stamp = view.complete.at;
   const dismiss = () => {
-    setSeen(`${win.id}@${win.at}`);
+    setSeen(stamp);
     try {
-      sessionStorage.setItem(key, `${win.id}@${win.at}`);
+      sessionStorage.setItem(key, stamp);
     } catch {
       /* private mode */
     }
   };
-  if (seen === `${win.id}@${win.at}`) {
+  if (seen === stamp) {
     return (
       <div className="victory-strip" role="status">
-        <strong>CHALLENGE COMPLETE</strong> The lock is open.
+        <strong>CHALLENGE COMPLETE</strong> {view.objectives?.length ? 'Every goal is done.' : 'The lock is open.'}
       </div>
     );
   }
-  const summary = win.text.replace(/^VICTORY: /, '');
+  const summary = win?.text.replace(/^VICTORY: /, '') ?? '';
+  const rewards = (view.objectives ?? []).filter((o) => o.done).flatMap((o) => o.rewards ?? []);
   return (
-    <div className="victory" role="dialog" aria-modal="true" aria-label="The lock is open" onClick={dismiss}>
+    <div className="victory" role="dialog" aria-modal="true" aria-label="Challenge complete" onClick={dismiss}>
       <div className="victory__card" onClick={(e) => e.stopPropagation()}>
         <p className="victory__eyebrow">Challenge complete</p>
-        <h2 className="victory__title">The lock is open</h2>
-        <p className="victory__summary">{summary}</p>
+        <h2 className="victory__title">{view.objectives?.length ? 'Victory' : 'The lock is open'}</h2>
+        {summary && <p className="victory__summary">{summary.charAt(0).toUpperCase() + summary.slice(1)}</p>}
+        {rewards.length > 0 && (
+          <div className="victory__rewards">
+            <Rewards rewards={rewards} />
+          </div>
+        )}
         {view.loot && (
           <div className="victory__loot">
             <p className="victory__loot-title">Behind the lock</p>
@@ -425,6 +453,41 @@ function Victory({ view }: { view: View }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** The goals for this lock, ticked off as they're done, with what each revealed. */
+function Goals({ view, gm, onGm }: { view: View; gm: boolean; onGm(id: string, done: boolean): void }) {
+  const list = view.objectives ?? [];
+  if (!list.length) return null;
+  return (
+    <details className="panel goals" open>
+      <summary>
+        Goals ({list.filter((o) => o.done).length}/{list.length})
+      </summary>
+      {list.map((o) => (
+        <div key={o.id} className={`goal ${o.done ? 'is-done' : ''}`}>
+          <div className="row">
+            {gm && o.kind === 'gm' ? (
+              <label className="check">
+                <input type="checkbox" checked={o.done} onChange={(e) => onGm(o.id, e.target.checked)} /> {o.label}
+              </label>
+            ) : (
+              <span>
+                {o.done ? '✓' : '○'} {o.label}
+              </span>
+            )}
+            {gm && o.hidden && <span className="chip" title="Players learn of it when it's done">secret</span>}
+          </div>
+          {o.rewards && (o.done || gm) && (
+            <div className={o.done ? '' : 'goal__pending'}>
+              {!o.done && <p className="hint">Revealed when done:</p>}
+              <Rewards rewards={o.rewards} />
+            </div>
+          )}
+        </div>
+      ))}
+    </details>
   );
 }
 
