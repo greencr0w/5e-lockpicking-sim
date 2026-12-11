@@ -72,12 +72,32 @@ Sources: [SRD 5.1 Traps](https://dnd-srd-sphinx.readthedocs.io/en/latest/traps.h
 
 ## Phases
 
-1. Rename and rebrand; replace the Esper Genesis ruleset with `dnd5e-locks` (tiers, checks, phrases, trap tables, Arcane Lock).
-2. Replace node types, labels and icons with the lock set; remove hacking-only panels; update tests.
+1. Rename and rebrand; replace the Esper Genesis ruleset with `dnd5e-locks` (tiers, checks, phrases, trap tables, Arcane Lock). **Done.**
+2. Replace node types, labels and icons with the lock set; remove hacking-only panels; update tests. **Done (2026-12-11):** lock labels and help everywhere, icons replaced, connection type and dive crash hidden, picks bar hidden until picks are lost, guardians at the table by default, Detect Magic action (finds Arcane Locks and parts marked magical), and an all-pins gate (`requires`) for the bolt. Engine ids are unchanged.
+   - Next, agreed with Green: find-then-disarm traps, time per attempt, and other ways in (force, Knock, Dispel Magic); Reliable Talent.
 3. Lock face player view and icons.
 4. Optional: "all pins set" gate, pick breakage, trap result card.
 
 ## Open questions
 
-- Breakable picks, or plain 5e retries with only traps and timers as pressure?
+- ~~Breakable picks, or plain 5e retries?~~ Decided 2026-12-10: a GM setting, off by default (plain 5e retries). When on, failing by 5 or more breaks a pick. Built in phase 4.
 - Esper Genesis lock variant (Infiltration Tools) wanted too?
+
+## Thematic review (2026-12-11)
+
+How each mechanic reads at the table now, and what is left.
+
+| Mechanic | Medieval meaning | Status |
+| --- | --- | --- |
+| Pin / ward / bolt | Set each pin with thieves' tools; wards add +2; the bolt can wait for every pin (`requires`) | Done |
+| Each attempt | Picking is an action: every try (pick, search, force) moves round timers on 1 round (setting) | Done |
+| Find, then disarm | "Search for traps" (Perception or Investigation vs the trap's DC) reveals hidden traps on a part; then disarm with thieves' tools | Done |
+| Forcing | Strength (Athletics) vs the part's DC; loud: alarms ring, the patrol sets out | Done |
+| Knock | Opens a part outright, ignoring unset pins; suppresses an Arcane Lock first; loud | Done |
+| Dispel Magic / Detect Magic | Ends Arcane Locks and magical traps; Detect Magic finds them | Done |
+| False set | A narrow success only feels set; Investigation to notice | Done (wording) |
+| Poison needle, blades, acid, jam, patrol, bell | 5e traps with SRD numbers | Done (wording) |
+| Guardians | Fought in normal 5e combat; app tracks HP | Done (default) |
+| Picks | "Picks can break" setting (off by default): failing by 5+ snaps one; at zero that picker cannot pick | Done |
+| Reliable Talent, passive Perception | Per lockpicker: d20 below 10 counts as 10 on rolled pick/search checks; passive Perception spots hidden traps on found parts | Done |
+| Lock face view | Cut-away cylinder: pins set or unset on the shear line, spool pins for wards, bolt slides when open; default for players, GM can toggle; false sets marked for the GM only | Done |

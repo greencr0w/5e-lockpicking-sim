@@ -1,8 +1,8 @@
 {
-  "name": "eg-hacking-sim",
+  "name": "5e-lockpicking-sim",
   "private": true,
   "version": "0.1.0",
-  "description": "Unofficial hacking simulator for Esper Genesis, after the Starfinder Hacking Simulator. Working title.",
+  "description": "Unofficial lockpicking and trap mini game for D&D 5e (2014), built from the EG Hacking Sim, after the Starfinder Hacking Simulator.",
   "license": "CC-BY-SA-4.0",
   "type": "module",
   "engines": {
@@ -19,7 +19,9 @@
     "dev:server": "npm run build:server && node server/dist/server.mjs"
   },
   "dependencies": {
-    "@fontsource/vt323": "^5.3.1",
+    "@fontsource/alegreya": "^5.3.1",
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/im-fell-english": "^5.3.1",
     "@xyflow/react": "^13.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

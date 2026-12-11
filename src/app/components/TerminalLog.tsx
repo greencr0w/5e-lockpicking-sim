@@ -35,11 +35,11 @@ export function TerminalLog({ entries, reduceMotion, showGmOnly = false }: { ent
   }, [shown.length, chars]);
 
   return (
-    <div className="terminal" role="log" aria-live="polite" aria-label="Terminal log">
+    <div className="terminal" role="log" aria-live="polite" aria-label="Chronicle">
       {shown.map((e) => (
         <div key={e.id} className={`terminal__line terminal__line--${e.kind}${e.gmOnly ? ' terminal__line--gmonly' : ''}`}>
           <span className="terminal__prompt" aria-hidden="true">
-            {e.kind === 'failure' ? '!!' : e.kind === 'warning' ? '/!\\' : e.kind === 'gm' ? 'GM' : '>'}
+            {e.kind === 'failure' ? '✠' : e.kind === 'warning' ? '⚑' : e.kind === 'gm' ? 'GM' : '❧'}
           </span>{' '}
           {e.id === typingId ? e.text.slice(0, chars) : e.text}
           {e.id === typingId && <span className="cursor">_</span>}

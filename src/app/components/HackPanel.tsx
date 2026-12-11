@@ -43,7 +43,23 @@ export function CheckForm({
 }) {
   const [manual, setManual] = useState<RollMode>('normal');
   const [how, setHow] = useState<'roll' | 'total'>('roll');
-  const [bonus, setBonus] = useState('0');
+  // Remember each picker's bonus per kind of check, so players type it once.
+  const bonusKey = `lps.bonus.${actor ?? 'me'}.${check}`;
+  const [bonus, setBonusRaw] = useState(() => {
+    try {
+      return localStorage.getItem(bonusKey) ?? '0';
+    } catch {
+      return '0';
+    }
+  });
+  const setBonus = (v: string) => {
+    setBonusRaw(v);
+    try {
+      localStorage.setItem(bonusKey, v);
+    } catch {
+      /* private mode: just don't remember */
+    }
+  };
   const [typed, setTyped] = useState('');
   const [ticked, setTicked] = useState<string[]>(feedback && modifiers?.some((m) => m.id === 'feedback') ? ['feedback'] : []);
   const [last, setLast] = useState<string | null>(null);
@@ -110,7 +126,7 @@ export function CheckForm({
           </div>
         </details>
       )}
-      <fieldset className="seg" aria-label="Roll mode">
+      <fieldset className="seg seg--small" aria-label="Roll mode">
         {(['disadvantage', 'normal', 'advantage'] as const).map((m) => (
           <label key={m} className={manual === m ? 'on' : ''}>
             <input type="radio" checked={manual === m} onChange={() => setManual(m)} />
@@ -118,14 +134,14 @@ export function CheckForm({
           </label>
         ))}
       </fieldset>
-      {!secret && <fieldset className="seg" aria-label="How to roll">
+      {!secret && <fieldset className="seg seg--small" aria-label="How to roll">
         <label className={how === 'roll' ? 'on' : ''}>
           <input type="radio" checked={how === 'roll'} onChange={() => setHow('roll')} />
-          Roll for me
+          App rolls
         </label>
         <label className={how === 'total' ? 'on' : ''}>
           <input type="radio" checked={how === 'total'} onChange={() => setHow('total')} />
-          I rolled
+          I rolled at the table
         </label>
       </fieldset>}
       {secret ? (
@@ -133,20 +149,24 @@ export function CheckForm({
           Bonus (the GM's table rolls in secret)
           <input type="number" inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value)} />
         </label>
-      ) : how === 'roll' ? (
-        <label className="field">
-          Bonus
-          <input type="number" inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value)} />
-        </label>
-      ) : (
-        <label className="field">
-          Total (with {mode === 'normal' ? 'no advantage' : mode} applied)
-          <input type="number" inputMode="numeric" value={typed} onChange={(e) => setTyped(e.target.value)} required />
-        </label>
-      )}
-      <button type="submit" className="btn btn--primary">
-        {secret ? 'Attempt' : submitLabel ?? (how === 'roll' ? (mode === 'normal' ? 'Roll 1d20' : `Roll 2d20 (${mode})`) : 'Submit')}
-      </button>
+      ) : null}
+      <div className="roll-row">
+        {!secret && how === 'roll' && (
+          <label className="field field--inline">
+            Bonus
+            <input className="num" type="number" inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value)} />
+          </label>
+        )}
+        {!secret && how === 'total' && (
+          <label className="field field--inline">
+            Total
+            <input className="num" type="number" inputMode="numeric" value={typed} onChange={(e) => setTyped(e.target.value)} required title={`With ${mode === 'normal' ? 'no advantage' : mode} applied`} />
+          </label>
+        )}
+        <button type="submit" className="btn btn--primary">
+          {secret ? 'Attempt' : submitLabel ?? (how === 'roll' ? (mode === 'normal' ? 'Roll 1d20' : `Roll 2d20 (${mode})`) : 'Submit')}
+        </button>
+      </div>
       {last && <p className="hint">{last}</p>}
     </form>
   );

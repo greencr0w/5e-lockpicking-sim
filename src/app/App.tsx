@@ -44,9 +44,9 @@ export function App() {
   else if (view === 'account') body = <Account />;
   else if (view === 'room' && id) body = <Room code={id.toUpperCase()} prefs={prefs} />;
   else if (!view || !id) body = <Library encounters={loadAll()} />;
-  else if (!encounter) body = <Missing text="That network is not on this device." />;
+  else if (!encounter) body = <Missing text="That lock is not on this device." />;
   else if (!ruleset)
-    body = <Missing text={`This network needs the ${encounter.ruleset.id} rules (version ${encounter.ruleset.version}), which this version of the app does not have.`} />;
+    body = <Missing text={`This lock needs the ${encounter.ruleset.id} rules (version ${encounter.ruleset.version}), which this version of the app does not have.`} />;
   else if (view === 'edit') body = <Editor encounter={encounter} ruleset={ruleset} />;
   else if (view === 'run') body = <Run encounter={encounter} ruleset={ruleset} session={loadSession(encounter)} prefs={prefs} />;
   else if (view === 'play') body = <Play encounter={encounter} ruleset={ruleset} session={loadSession(encounter)} prefs={prefs} />;
@@ -57,7 +57,7 @@ export function App() {
       <header className="topbar">
         {isPlayerWindow ? (
           <span className="brand">
-            {APP_NAME} <small>{ruleset?.terminology.relay ?? ''} link</small>
+            {APP_NAME} <small>player view</small>
           </span>
         ) : (
           <a className="brand" href="#/" onClick={() => go('')}>
@@ -66,7 +66,7 @@ export function App() {
         )}
         <span className="spacer" />
         <label className="check">
-          <input type="checkbox" checked={prefs.scanlines} onChange={(e) => setPref({ scanlines: e.target.checked })} /> Scanlines
+          <input type="checkbox" checked={prefs.scanlines} onChange={(e) => setPref({ scanlines: e.target.checked })} /> Candlelight
         </label>
         <label className="check">
           <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => setPref({ reduceMotion: e.target.checked })} /> Reduce motion
@@ -104,7 +104,7 @@ function Missing({ text }: { text: string }) {
       <div className="library">
         <p className="banner banner--error">{text}</p>
         <a className="btn" href="#/">
-          Back to networks
+          Back to locks
         </a>
       </div>
     </div>

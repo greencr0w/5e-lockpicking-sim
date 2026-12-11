@@ -165,7 +165,7 @@ export function Join() {
         <input name="code" placeholder="Room code" aria-label="Room code" autoCapitalize="characters" maxLength={6} required />
         <button className="btn btn--primary">Join</button>
       </form>
-      <p className="hint">You join as a spectator. The GM can make you a hacker.</p>
+      <p className="hint">You join as a spectator. The GM can make you a lockpicker.</p>
     </Page>
   );
 }
@@ -371,13 +371,13 @@ function RoomPanel({ remote }: { remote: Remote }) {
       </label>
       {newer && (
         <button className="btn" onClick={() => remote.command({ type: 'updateEncounter', encounter: local })}>
-          Send my network edits to this room
+          Send my lock edits to this room
         </button>
       )}
       <div className="btn-row">
         {state.encounter && (
           <a className="btn" href={`#/edit/${state.encounter.id}`}>
-            Edit network
+            Edit lock
           </a>
         )}
         <button
@@ -405,10 +405,10 @@ function MemberRow({ m, hackers, onAssign }: { m: Member; hackers: { id: string;
         <option value="">Spectator</option>
         {hackers.map((h) => (
           <option key={h.id} value={h.id}>
-            Hacker: {h.name}
+            Lockpicker: {h.name}
           </option>
         ))}
-        <option value="new">New hacker named {m.username}</option>
+        <option value="new">New lockpicker named {m.username}</option>
       </select>
     </div>
   );

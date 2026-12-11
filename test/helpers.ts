@@ -1,7 +1,8 @@
 import { addNode, createEncounter } from '../src/engine';
-import type { CheckInput, Encounter, NetNode } from '../src/engine';
-import { esperGenesis } from '../src/rulesets/esper-genesis';
+import type { CheckInput, Encounter, NetNode, Ruleset } from '../src/engine';
+import { esperGenesis } from './fixtures/esper-genesis';
 
+/** Engine tests run against the Esper Genesis fixture; dnd5e-locks has its own tests. */
 export const eg = esperGenesis;
 
 export const total = (n: number): CheckInput => ({ total: n, mode: 'normal' });
@@ -15,8 +16,8 @@ export const total = (n: number): CheckInput => ({ total: n, mode: 'normal' });
  *      └─ open (data, unlocked)
  *          └─ deep (data, locked)
  */
-export function sampleNetwork(): { enc: Encounter; ids: Record<string, string> } {
-  let enc = createEncounter(eg, 'Test net');
+export function sampleNetwork(ruleset: Ruleset = eg): { enc: Encounter; ids: Record<string, string> } {
+  let enc = createEncounter(ruleset, 'Test net');
   const ids: Record<string, string> = { entry: enc.nodes[0]!.id };
   const add = (key: string, type: NetNode['type'], partial: Partial<NetNode>) => {
     const r = addNode(enc, type, partial);

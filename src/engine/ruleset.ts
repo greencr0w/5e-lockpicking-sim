@@ -15,7 +15,7 @@ export interface SkillDef {
   id: string;
   name: string;
   ability: string;
-  /** Icon key under src/app/icons (for example "skill/computers"). */
+  /** Icon key under src/app/icons (for example "skill/arcana"). */
   icon: string;
 }
 
@@ -212,6 +212,11 @@ export interface Ruleset {
   threatStats(tier: number): ThreatStats;
   /** Number of d6 a Shockgrid deals. */
   shockgridDice(tier: number): number;
+  /**
+   * Optional: full damage trap stats (dice, die size, save DC). When given, the
+   * Shockgrid-style damage trap uses this instead of shockgridDice d6 and the node DC.
+   */
+  trapDamage?(tier: number, encounter: Encounter): { count: number; die: number; saveDc: number };
   /** Persona health in Connection Points. */
   maxCp(intMod: number, proficiency: number): number;
   /** Connection types and what a dive crash does at each. */

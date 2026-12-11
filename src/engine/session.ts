@@ -109,6 +109,12 @@ function roundSeconds(rs: Ruleset, enc: Encounter): number {
   return setting<number>(rs, enc, 'realtimeRoundSeconds');
 }
 
+/** "Hacker" in the hacking sim; the lock game says "Lockpicker". */
+function defaultHackerName(rs: Ruleset): string {
+  const t = rs.terminology.hacker;
+  return t[0]!.toUpperCase() + t.slice(1);
+}
+
 export function makeHacker(rs: Ruleset, id: string, name: string, intMod = 3, proficiency = 2): HackerState {
   const maxCp = rs.maxCp(intMod, proficiency);
   return { id, name, intMod, proficiency, failures: 0, cp: maxCp, maxCp, feedback: false, feedbackDc: 0, status: 'connected' };
@@ -204,7 +210,7 @@ export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date())
     startedAt: now.toISOString(),
     nodes: {},
     failures: 0,
-    hackers: { h1: makeHacker(ruleset, 'h1', 'Hacker') },
+    hackers: { h1: makeHacker(ruleset, 'h1', defaultHackerName(ruleset)) },
     root: false,
     rank: 'visitor',
     showAllDcs: false,
@@ -237,6 +243,7 @@ export type AttemptBlock =
   | 'not-discovered'
   | 'already-open'
   | 'parent-locked'
+  | 'requires-open'
   | 'locked-out'
   | 'disconnected'
   | 'threat'
@@ -252,6 +259,7 @@ export function attemptBlock(enc: Encounter, session: Session, nodeId: string, a
   if (ns.unlocked) return 'already-open';
   if (node.type === 'threat') return 'threat';
   if (!pathOpen(enc, session, nodeId)) return 'parent-locked';
+  if ((node.requires ?? []).some((r) => !isOpen(session, r))) return 'requires-open';
   if (session.lockout) return 'locked-out';
   const h = hackerFor(session, actor);
   if (h && h.status !== 'connected') return 'disconnected';
@@ -490,11 +498,13 @@ function fireTrap(enc: Encounter, s: Session, rs: Ruleset, trap: NetNode, actor:
       }
       break;
     case 'shockgrid': {
-      const dice = rs.shockgridDice(trap.tier);
-      const rolls = rollDice(dice, 6, rng);
+      const td = rs.trapDamage?.(trap.tier, enc);
+      const dice = td?.count ?? rs.shockgridDice(trap.tier);
+      const die = td?.die ?? 6;
+      const rolls = rollDice(dice, die, rng);
       const dmg = rolls.reduce((a, b) => a + b, 0);
-      const dc = rs.nodeDc(trap, { encounter: enc, session: s });
-      say(s, rs, 'failure', 'shockgrid', { ...vars, dc, dice: `${dice}d6`, damage: dmg }, { nodeId: trap.id });
+      const dc = td?.saveDc ?? rs.nodeDc(trap, { encounter: enc, session: s });
+      say(s, rs, 'failure', 'shockgrid', { ...vars, dc, dice: `${dice}d${die}`, damage: dmg }, { nodeId: trap.id });
       break;
     }
     case 'lockout':
@@ -885,6 +895,25 @@ export function search(enc: Encounter, session: Session, rs: Ruleset, term: stri
   return { session: s, found };
 }
 
+/** True if a node is magical for Detect Magic. */
+export function isMagical(node: NetNode): boolean {
+  return node.type === 'security' || node.magical === true;
+}
+
+/**
+ * Detect Magic (lock games): discovers every magical node that can be found,
+ * concealed or not, and names what it found. Needs no Search node.
+ */
+export function detectMagic(enc: Encounter, session: Session, rs: Ruleset): { session: Session; found: NetNode[] } {
+  const s = clone(session);
+  const found = enc.nodes.filter((n) => isMagical(n) && !nodeState(s, n.id).discovered && canBeFound(n, s));
+  for (const n of found) st(s, n).discovered = true;
+  const all = enc.nodes.filter((n) => isMagical(n) && nodeState(s, n.id).discovered);
+  if (all.length) say(s, rs, 'success', 'searchFound', { term: 'magic', names: all.map((n) => n.name).join(', ') });
+  else say(s, rs, 'info', 'searchNothing', { term: 'magic' });
+  return { session: s, found };
+}
+
 // ---------------------------------------------------------------- GM controls
 
 /** GM: open or close a node without a check. */
@@ -954,7 +983,7 @@ export function gmUpdateHacker(
   session: Session,
   rs: Ruleset,
   id: string,
-  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback'>>,
+  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception'>>,
 ): Session {
   const s = clone(session);
   const h = s.hackers[id];
@@ -1028,5 +1057,170 @@ export function reconcileSession(enc: Encounter, session: Session, rs?: Ruleset)
   }
   const e = entryNode(enc);
   s.nodes[e.id] = { discovered: true, unlocked: true };
+  return s;
+}
+
+// ---------------------------------------------------------------- lockcraft (5e Lockpicking Sim)
+// Lock-game actions. Kept in one block so the rest of this file stays in step with sfhs-public.
+
+/** Every armed alarm and patrol that has not gone off yet hears the noise. */
+function makeNoise(enc: Encounter, s: Session, rs: Ruleset, actor: string | undefined, opts: Opts) {
+  for (const t of enc.nodes) {
+    if ((t.type === 'alarm' || t.type === 'trace') && isLive(s, t) && !nodeState(s, t.id).fired) fireTrap(enc, s, rs, t, actor, opts);
+  }
+}
+
+/**
+ * Search a part for traps: Wisdom (Perception) or Intelligence (Investigation).
+ * Finds every live, unfound trap guarding it whose DC the check meets.
+ */
+export function searchTraps(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput): { session: Session; found: NetNode[] } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
+  const s = clone(session);
+  const found = trapsGuarding(enc, s, nodeId).filter(
+    (t) => !nodeState(s, t.id).discovered && check.total >= rs.nodeDc(t, { encounter: enc, session: s }),
+  );
+  for (const t of found) st(s, t).discovered = true;
+  if (found.length) pushLog(s, 'warning', 'traps-found', `You find a trap on ${node.name}: ${found.map((t) => t.name).join(', ')}.`, { nodeId });
+  else pushLog(s, 'info', 'traps-none', `You search ${node.name} and find no traps.`, { nodeId });
+  return { session: s, found };
+}
+
+/**
+ * Force a part with Strength (Athletics) against its DC. Loud either way:
+ * every unsprung alarm rings and any patrol starts on its way.
+ */
+export function forceOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput, opts: Opts = {}): { session: Session; result: CheckResult } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (isCountermeasure(node.type) || node.type === 'threat') throw new Error('Traps and guardians cannot be forced');
+  const block = attemptBlock(enc, session, nodeId, check.actor);
+  if (block && block !== 'requires-open') throw new Error(`Cannot force ${node.name}: ${block}`);
+  const s = clone(session);
+  const result = rs.resolveCheck(check, checkDc(enc, s, rs, node, check));
+  if (result.success) {
+    pushLog(s, 'success', 'forced', `CRACK: ${node.name} gives way to brute force. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `CRACK: ${node.name} gives way to brute force.`;
+    logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  } else {
+    recordFailure(s, check.actor);
+    pushLog(s, 'failure', 'force-failed', `${node.name} holds against the bar. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `${node.name} holds against the bar.`;
+  }
+  pushLog(s, 'warning', 'noise', 'The noise carries through the halls.', { nodeId });
+  makeNoise(enc, s, rs, check.actor, opts);
+  return { session: s, result };
+}
+
+/**
+ * The Knock spell. While an Arcane Lock is active it only suppresses the Arcane Lock.
+ * Otherwise it opens the chosen part outright, ignoring pins still unset. Its knock
+ * is heard 300 feet away.
+ */
+export function castKnock(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, actor?: string, opts: Opts = {}): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
+  if (isCountermeasure(node.type) || node.type === 'threat') throw new Error('Knock only opens locks');
+  const s = clone(session);
+  pushLog(s, 'warning', 'knock', `KNOCK: a loud knock rings out from ${node.name}, audible 300 feet away.`, { nodeId });
+  const arcane = enc.nodes.filter((n) => n.type === 'security' && !isOpen(s, n.id) && !nodeState(s, n.id).disarmed);
+  if (arcane.length) {
+    for (const a of arcane) logDiscovered(s, rs, onUnlock(enc, s, rs, a));
+    pushLog(s, 'info', 'knock-arcane', 'The Arcane Lock is suppressed for 10 minutes instead; the lock itself stays shut.', { nodeId });
+  } else if (!isOpen(s, nodeId)) {
+    logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  }
+  makeNoise(enc, s, rs, actor, opts);
+  return s;
+}
+
+/** Dispel Magic on a part: ends an Arcane Lock or a magical trap. Anything else is unaffected. */
+export function castDispel(enc: Encounter, session: Session, rs: Ruleset, nodeId: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
+  const s = clone(session);
+  if (!isMagical(node) || isOpen(s, nodeId) || nodeState(s, nodeId).disarmed) {
+    pushLog(s, 'info', 'dispel-nothing', `Dispel Magic: nothing on ${node.name} to dispel.`, { nodeId });
+    return s;
+  }
+  pushLog(s, 'success', 'dispel', `Dispel Magic: the magic on ${node.name} unravels.`, { nodeId });
+  logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  return s;
+}
+
+/** Rounds that each lock action uses, from the ruleset's optional roundsPerAttempt setting. */
+export function roundsPerAttempt(rs: Ruleset, enc: Encounter): number {
+  if (!rs.settings.some((d) => d.key === 'roundsPerAttempt')) return 0;
+  return Math.max(0, Math.floor(setting<number>(rs, enc, 'roundsPerAttempt')));
+}
+
+/** Lets time pass after a lock action, so patrols and acid keep pressure on retries. */
+export function spendTime(enc: Encounter, session: Session, rs: Ruleset, opts: Opts = {}): Session {
+  const n = timeMode(rs, enc) === 'rounds' ? roundsPerAttempt(rs, enc) : 0;
+  let s = session;
+  for (let i = 0; i < n; i++) s = nextRound(enc, s, rs, opts);
+  return s;
+}
+
+/** True when the ruleset has the optional pickBreakage setting and it is on. */
+export function pickBreakageOn(rs: Ruleset, enc: Encounter): boolean {
+  return rs.settings.some((d) => d.key === 'pickBreakage') && setting<boolean>(rs, enc, 'pickBreakage');
+}
+
+/** Pick checks are thieves' tools checks: every part except other-approach (skill) parts. */
+export function usesPicks(node: NetNode): boolean {
+  return node.type !== 'skill' && node.type !== 'entry';
+}
+
+/** Throws if pick breakage is on and the picker has no picks left. */
+export function assertHasPicks(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, actor?: string) {
+  const node = getNode(enc, nodeId);
+  const h = hackerFor(session, actor);
+  if (node && h && usesPicks(node) && pickBreakageOn(rs, enc) && h.cp <= 0) throw new Error(`${h.name} has no picks left`);
+}
+
+/** After a pick attempt: failing by 5 or more snaps a pick, when pick breakage is on. */
+export function afterPick(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, result: CheckResult, actor?: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node || !usesPicks(node) || !pickBreakageOn(rs, enc) || result.margin > -5) return session;
+  const s = clone(session);
+  const h = hackerFor(s, actor);
+  if (!h) return s;
+  h.cp = Math.max(0, h.cp - 1);
+  pushLog(s, 'failure', 'pick-broken', `SNAP: ${h.name}'s pick breaks in ${node.name}. ${h.cp} left.`, { nodeId });
+  if (h.cp === 0) pushLog(s, 'warning', 'picks-out', `${h.name} has no picks left. Force it, find a key, or borrow some tools.`, { nodeId });
+  return s;
+}
+
+/** Reliable Talent: on a check the app rolled, any d20 below 10 counts as 10. */
+export function applyReliableTalent(session: Session, rs: Ruleset, check: CheckInput): CheckInput {
+  const h = hackerFor(session, check.actor);
+  if (!h?.reliableTalent || !check.dice?.length) return check;
+  if (check.dice.every((d) => d >= 10)) return check;
+  const dice = check.dice.map((d) => Math.max(10, d));
+  return { ...check, dice, total: rs.totalFromDice(dice, check.bonus ?? 0, check.mode) };
+}
+
+/** Passive Perception: spots hidden traps on found parts whose DC is at or below the best passive score. */
+export function passiveSpot(enc: Encounter, session: Session, rs: Ruleset): Session {
+  const best = Math.max(0, ...Object.values(session.hackers).map((h) => h.passivePerception ?? 0));
+  if (best <= 0) return session;
+  const spotted = enc.nodes.filter(
+    (t) =>
+      isCountermeasure(t.type) &&
+      t.type !== 'fake-shell' &&
+      isLive(session, t) &&
+      !nodeState(session, t.id).discovered &&
+      guardedIds(enc, t).some((g) => nodeState(session, g).discovered) &&
+      rs.nodeDc(t, { encounter: enc, session }) <= best,
+  );
+  if (!spotted.length) return session;
+  const s = clone(session);
+  for (const t of spotted) st(s, t).discovered = true;
+  pushLog(s, 'warning', 'passive-spot', `A sharp eye catches it: ${spotted.map((t) => t.name).join(', ')}.`);
   return s;
 }

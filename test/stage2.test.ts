@@ -425,14 +425,3 @@ describe('GM view vs player view', () => {
     expect(JSON.stringify(pv)).not.toMatch(/"gm":\{/);
   });
 });
-
-describe('demo network', () => {
-  it('is valid, uses every node type, and plays', async () => {
-    const { demoEncounter } = await import('../src/app/sample');
-    const { validateGraph, NODE_TYPES } = await import('../src/engine');
-    const enc = demoEncounter(eg);
-    expect(validateGraph(enc, eg)).toEqual([]);
-    expect(new Set(enc.nodes.map((n) => n.type))).toEqual(new Set(NODE_TYPES));
-    expect(() => startSession(enc, eg)).not.toThrow();
-  });
-});

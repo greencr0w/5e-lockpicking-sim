@@ -1,28 +1,28 @@
 import { getSetting, isCountermeasure, NODE_CATEGORY } from '../../engine';
 import type { Encounter, NetNode, NodePatch, Ruleset, TrapTrigger } from '../../engine';
 import { Icon, iconFor } from '../icons';
-import { TYPE_LABEL } from '../labels';
+import { CATEGORY_LABEL, TYPE_LABEL } from '../labels';
 
 const TYPE_HELP: Record<string, string> = {
-  entry: 'Where the hacker starts. Always open.',
-  directory: 'Holds other nodes. Opening it reveals what is inside.',
-  firewall: 'Guards what is behind it. Its DC is the tier DC plus the firewall bonus.',
-  root: 'Root access: once hacked, modules and countermeasures open without checks. DC = tier DC + root threshold.',
-  data: 'A file the players can read once it is open.',
-  control: 'Operates something. Write what happens when the hacker uses it.',
-  security: 'Security Daemon: every other DC is +2 while it is active. Hacking it removes the bonus and grants member rank. Failing against it by 5 or more sets off every Alarm.',
-  skill: 'A check with another skill or a tool, at the tier DC.',
-  threat: 'An attack program. It goes hostile when triggered, then fights the hacker: integrity and damage come from its tier.',
-  alarm: 'Silent alert (GM only), siren, or a security drone.',
-  feedback: "Infects the hacker's rig: disadvantage on Computers checks until cleansed against the base DC.",
-  shockgrid: 'Discharges in a 10-foot radius: Constitution save or stunned, Dexterity save or 1d6 lightning per tier.',
-  lockout: 'Freezes the terminal. Bypass needs physical tampering.',
-  wipe: 'Purge Protocol: after a warning, erases every Data node. The hacker gets one try to copy files out.',
-  'fake-shell': 'A narrow success (beat by less than 5) on a guarded node drops the hacker into a decoy showing the text below. Spotting it: Investigation at DC +3.',
-  trace: 'Counts down, then fires its final effect. The hacker can fight it or disconnect.',
-  reveal: 'Once open, shows every concealed node.',
+  entry: 'The keyhole the picker starts at. Always open.',
+  directory: 'A pin or tumbler. Setting it (thieves\' tools at the tier DC) reveals the parts behind it.',
+  firewall: 'A ward or spool pin. Its DC is the lock DC plus the ward bonus.',
+  root: 'The bolt. Opening it opens the lock: parts behind it and its traps need no more checks. Use "Needs open first" to make it wait for every pin.',
+  data: 'What the lock protects: coins, letters, a hidden drawer. Players read it once open.',
+  control: 'Something the lock works: a door, portcullis, shutters. Write what happens when it is used.',
+  security: 'Arcane Lock: every other DC is +10 while it is active. Suppressing it (Dispel Magic, Knock, or a check) removes the bonus. Detect Magic always finds it.',
+  skill: 'Another way past: Athletics to force, Arcana for a glyph, Investigation for a hidden latch. Uses the tier DC.',
+  threat: 'A guardian such as a mimic or animated lock. By default the GM runs the fight at the table.',
+  alarm: 'Silent alarm (only the GM sees it, like the Alarm spell), a bell, or guards on their way.',
+  feedback: 'Poison needle: 1 piercing + 2d10 poison, DC 15 Constitution save or poisoned for 1 hour.',
+  shockgrid: 'Blades, darts or a glyph. Dexterity save for damage from the SRD trap table (save DC and dice by tier and character level).',
+  lockout: 'Jams the lock. Nothing more can be picked until it is cleared with Strength or thieves\' tools.',
+  wipe: 'Acid vial: after a warning, ruins every Contents part. The picker gets one grab to save something.',
+  'fake-shell': 'False set: a narrow success (beat by less than 5) on a guarded part only feels set. Players see the text below. Noticing it: Investigation at DC +3.',
+  trace: 'A patrol on its way. Counts down, then arrives. Stealth checks slow it.',
+  reveal: 'Once open, shows every concealed part.',
   diagnose: 'Once open, players see every DC.',
-  search: 'Once open, the hacker can search the network by name or text.',
+  search: 'Not used: Detect Magic is an action players take.',
 };
 
 const TRIGGER_LABEL: Record<TrapTrigger, string> = {
@@ -36,28 +36,27 @@ const VARIANTS: Partial<Record<NetNode['type'], { label: string; options: [strin
   control: {
     label: 'Controls',
     options: [
-      ['generic', 'Generic system'],
-      ['door', 'Door or lock'],
-      ['camera', 'Camera'],
-      ['turret', 'Turret'],
-      ['robot', 'Drone or robot'],
-      ['ship', 'Ship system'],
+      ['generic', 'Mechanism'],
+      ['door', 'Door or grille'],
+      ['camera', 'Shutters or window'],
+      ['turret', 'Ballista or arrow slit'],
+      ['robot', 'Construct'],
+      ['ship', 'Drawbridge or gate'],
     ],
   },
   alarm: {
     label: 'Alarm kind',
     options: [
-      ['silent', 'Silent alert (only the GM sees it)'],
-      ['siren', 'Audible siren'],
-      ['drone', 'Automated security drone'],
+      ['silent', 'Silent alarm (only the GM sees it)'],
+      ['siren', 'Bell or gong'],
+      ['drone', 'Guards on their way'],
     ],
   },
   trace: {
-    label: 'When the trace completes',
+    label: 'When the patrol arrives',
     options: [
-      ['located', 'Located: position revealed, security sent'],
-      ['crash', 'Dive crash'],
-      ['lockout', 'Lockout for 1 hour'],
+      ['located', 'They find the picker at the lock'],
+      ['lockout', 'The picker must slip away and come back later'],
       ['custom', 'Custom text (below)'],
     ],
   },
@@ -66,13 +65,13 @@ const VARIANTS: Partial<Record<NetNode['type'], { label: string; options: [strin
 function contentLabel(node: NetNode): string {
   switch (node.type) {
     case 'data':
-      return 'File contents (shown when open)';
+      return 'What is inside (shown when open)';
     case 'control':
       return 'Effect when operated';
     case 'fake-shell':
-      return 'Decoy contents the hacker sees';
+      return 'What the picker sees in the false set';
     case 'trace':
-      return 'Custom final effect text';
+      return 'Custom arrival text';
     default:
       return 'Description (shown when open)';
   }
@@ -115,7 +114,7 @@ export function NodeInspector({
             Type
             <select value={node.type} onChange={(e) => onChange({ type: e.target.value as NetNode['type'] })}>
               {(['network', 'module', 'countermeasure', 'special'] as const).map((cat) => (
-                <optgroup key={cat} label={cat[0]!.toUpperCase() + cat.slice(1) + 's'}>
+                <optgroup key={cat} label={CATEGORY_LABEL[cat] ?? cat}>
                   {ruleset.nodeTypes
                     .filter((t) => t !== 'entry' && NODE_CATEGORY[t] === cat)
                     .map((t) => (
@@ -182,13 +181,9 @@ export function NodeInspector({
           </label>
           <p className="readout">
             DC <strong>{dc}</strong>
-            {encounter.nodes.some((n) => n.type === 'security') && node.type !== 'security' ? ' (includes the Security Daemon bonus while it is active)' : ''}
+            {encounter.nodes.some((n) => n.type === 'security') && node.type !== 'security' ? ' (includes the Arcane Lock bonus while it is active)' : ''}
           </p>
-          {threat && (
-            <p className="readout">
-              Integrity {threat.integrity} · hits for {threat.damageDice}d6 CP
-            </p>
-          )}
+          {threat && <p className="hint">Use the creature's own stat block. The app only tracks its HP.</p>}
           {cm && (
             <>
               <label className="check">
@@ -209,7 +204,7 @@ export function NodeInspector({
                 </label>
               )}
               <div className="field">
-                Guards <span className="hint">(none ticked = its parent and the nodes beside it)</span>
+                Guards <span className="hint">(none ticked = its parent and the parts beside it)</span>
                 <div className="guards">
                   {others.map((o) => (
                     <label key={o.id} className="check">
@@ -225,6 +220,32 @@ export function NodeInspector({
               </div>
             </>
           )}
+          {!cm && node.type !== 'threat' && (
+            <div className="field">
+              Needs open first <span className="hint">(ticked parts must all be open before this one can be tried; use it for a bolt that needs every pin set)</span>
+              <div className="guards">
+                {others.map((o) => (
+                  <label key={o.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={(node.requires ?? []).includes(o.id)}
+                      onChange={(e) => {
+                        const cur = node.requires ?? [];
+                        onChange({ requires: e.target.checked ? [...cur, o.id] : cur.filter((g) => g !== o.id) });
+                      }}
+                    />
+                    {o.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          {node.type !== 'security' && (
+            <label className="check">
+              <input type="checkbox" checked={node.magical === true} onChange={(e) => onChange({ magical: e.target.checked })} />
+              Magical (Detect Magic finds it)
+            </label>
+          )}
           <label className="check">
             <input type="checkbox" checked={node.locked} onChange={(e) => onChange({ locked: e.target.checked })} />
             Locked (needs a check to open)
@@ -235,15 +256,15 @@ export function NodeInspector({
           </label>
           <label className="check">
             <input type="checkbox" checked={node.hidden} onChange={(e) => onChange({ hidden: e.target.checked })} />
-            Concealed (found only by Reveal, Search or the GM)
+            Concealed (found only by Inspect, Detect Magic or the GM)
           </label>
           <label className="check">
             <input type="checkbox" checked={node.membersOnly} onChange={(e) => onChange({ membersOnly: e.target.checked })} />
-            Members only (found after a Security Daemon is hacked)
+            Behind the Arcane Lock (found once it is suppressed)
           </label>
           {node.type !== 'threat' && (
             <label className="field">
-              Password <span className="hint">(optional; opens it without a check)</span>
+              Key or command word <span className="hint">(optional; opens it without a check)</span>
               <input value={node.password ?? ''} autoComplete="off" onChange={(e) => onChange({ password: e.target.value || null })} />
             </label>
           )}
@@ -255,7 +276,7 @@ export function NodeInspector({
       </label>
       {!isEntry && (
         <button className="btn btn--danger" onClick={onDelete}>
-          Delete node (children move to Entry)
+          Delete part (what hangs off it moves to the lock face)
         </button>
       )}
     </div>
@@ -273,7 +294,7 @@ export function EncounterSettings({
 }) {
   return (
     <div className="inspector">
-      <h2>Network settings</h2>
+      <h2>Lock settings</h2>
       <label className="field">
         Name
         <input value={encounter.name} onChange={(e) => onChange({ name: e.target.value })} />
@@ -326,7 +347,7 @@ export function EncounterSettings({
           </label>
         );
       })}
-      <p className="hint">Select a node to edit it. Drag from a node's bottom dot to another node's top dot to make it that node's parent.</p>
+      <p className="hint">Select a part to edit it. Drag from a part's bottom dot to another part's top dot to hang it behind that part.</p>
     </div>
   );
 }

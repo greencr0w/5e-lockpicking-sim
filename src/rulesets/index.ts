@@ -1,10 +1,10 @@
 import type { Ruleset } from '../engine/ruleset';
-import { esperGenesis } from './esper-genesis';
+import { dnd5eLocks } from './dnd5e-locks';
 
-/** Every ruleset the app ships. Add new game systems here (Starfinder 1e is planned). */
-export const RULESETS: Ruleset[] = [esperGenesis];
+/** Every ruleset the app ships. Add new game systems here. */
+export const RULESETS: Ruleset[] = [dnd5eLocks];
 
-export const DEFAULT_RULESET_ID = esperGenesis.id;
+export const DEFAULT_RULESET_ID = dnd5eLocks.id;
 
 /** Finds the ruleset an encounter was built with. Versions must match exactly. */
 export function findRuleset(id: string, version?: number): Ruleset | undefined {

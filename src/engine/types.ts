@@ -105,6 +105,13 @@ export interface NetNode {
   variant: string | null;
   /** Only found once the hacker has member rank (from a Security Daemon). */
   membersOnly: boolean;
+  /**
+   * Optional gate: every node listed must be open before this one can be attempted
+   * (for example a bolt that needs all its pins set). Missing or empty = no gate.
+   */
+  requires?: string[];
+  /** Optional: magical. A Detect Magic action finds it even when concealed. Security nodes always count. */
+  magical?: boolean;
   position: Position;
   /** Exactly one parent. Only the entry node has none. */
   parentId: string | null;
@@ -199,6 +206,10 @@ export interface HackerState {
   feedback: boolean;
   feedbackDc: number;
   status: HackerStatus;
+  /** Lock games: rogue Reliable Talent (a d20 below 10 counts as 10 on proficient checks). */
+  reliableTalent?: boolean;
+  /** Lock games: passive Wisdom (Perception). Hidden traps at or below it are spotted without a search. */
+  passivePerception?: number;
 }
 
 export interface ThreatState {

@@ -187,6 +187,7 @@ export function deleteNode(enc: Encounter, id: string): Encounter {
         ...n,
         parentId: n.parentId === id ? entryId : n.parentId,
         guards: n.guards.filter((g) => g !== id),
+        ...(n.requires ? { requires: n.requires.filter((g) => g !== id) } : {}),
       })),
   );
 }
@@ -219,6 +220,7 @@ export function validateGraph(enc: Encounter, ruleset?: Ruleset): string[] {
     else if (entries[0] && !isAncestor(enc, entries[0].id, n.id)) problems.push(`"${n.name}" is not connected to Entry`);
     if (!Number.isInteger(n.tier) || n.tier < 0 || n.tier > 10) problems.push(`"${n.name}" has tier ${n.tier}; use 0 to 10`);
     for (const g of n.guards) if (!ids.has(g)) problems.push(`"${n.name}" guards a missing node`);
+    for (const g of n.requires ?? []) if (!ids.has(g)) problems.push(`"${n.name}" requires a missing node`);
     if (ruleset && !ruleset.nodeTypes.includes(n.type)) {
       problems.push(`"${n.name}" is a ${n.type} node, which ${ruleset.name} does not support yet`);
     }
