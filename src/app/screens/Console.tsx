@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isCountermeasure } from '../../engine';
-import type { Action, CheckInput, ConnectionType, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
+import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
 import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
@@ -14,10 +14,11 @@ const ABILITY: Record<string, string> = { Str: 'Strength', Dex: 'Dexterity', Con
 
 
 const BLOCK_TEXT: Record<string, string> = {
-  'not-discovered': 'Players have not found this node yet.',
-  'parent-locked': 'Something above this node is still locked.',
-  'locked-out': 'The terminal is locked out.',
-  disconnected: 'This hacker is not connected.',
+  'not-discovered': 'Players have not found this part yet.',
+  'parent-locked': 'Something in front of this part is still locked.',
+  'requires-open': 'Other parts must be open first.',
+  'locked-out': 'The lock is jammed.',
+  disconnected: 'This picker has stepped away from the lock.',
 };
 
 function clockText(c: ViewCountdown, now: number): string {
@@ -88,15 +89,15 @@ export function Console({
     const tags: string[] = [];
     let tone: MapItem['tone'] = isCountermeasure(n.type) ? 'countermeasure' : undefined;
     if (n.threat?.hostile) {
-      tags.push(`HOSTILE ${n.threat.integrity}/${n.threat.maxIntegrity}`);
+      tags.push('HOSTILE');
       tone = 'danger';
     }
-    if (n.destroyed) (tags.push('DELETED'), (tone = 'dead'));
-    if (n.erased) (tags.push('ERASED'), (tone = 'dead'));
-    if (n.gm?.decoyOf) (tags.push('DECOY'), (tone = 'warn'));
-    if (n.gm?.fired && !n.threat?.hostile) tags.push('FIRED');
+    if (n.destroyed) (tags.push('DESTROYED'), (tone = 'dead'));
+    if (n.erased) (tags.push('RUINED'), (tone = 'dead'));
+    if (n.gm?.decoyOf) (tags.push('FALSE SET'), (tone = 'warn'));
+    if (n.gm?.fired && !n.threat?.hostile) tags.push('SPRUNG');
     if (n.gm && isCountermeasure(n.type) && (n.gm.disarmed || !n.gm.armed)) tags.push('OFF');
-    if (n.gm?.membersOnly) tags.push('MEMBERS');
+    if (n.gm?.membersOnly) tags.push('ARCANE');
     return {
       id: n.id,
       type: n.type,
@@ -135,24 +136,9 @@ export function Console({
         <span className={`chip ${view.failures >= view.failureThreshold ? 'chip--danger' : ''}`}>
           Failures {view.failures}/{view.failureThreshold}
         </span>
-        {view.root && <span className="chip chip--good">ROOT</span>}
-        {view.rank === 'member' && <span className="chip chip--good">MEMBER</span>}
-        {view.daemonActive && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">DAEMON ACTIVE</span>}
-        {gm ? (
-          <select
-            aria-label="Connection type"
-            value={view.connection}
-            onChange={(e) => act({ type: 'gmConnection', connection: e.target.value as ConnectionType })}
-          >
-            {(Object.keys(ruleset.connections) as ConnectionType[]).map((c) => (
-              <option key={c} value={c}>
-                {ruleset.connections[c].label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="chip">{ruleset.connections[view.connection].label}</span>
-        )}
+        {view.root && <span className="chip chip--good">LOCK OPEN</span>}
+        {view.rank === 'member' && <span className="chip chip--good">ARCANE LOCK SUPPRESSED</span>}
+        {view.daemonActive && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">ARCANE LOCK +10</span>}
         <span className="spacer" />
         {gm && (
           <>
@@ -162,7 +148,7 @@ export function Console({
             <button
               className="btn"
               onClick={() => {
-                if (window.confirm('Reset this session? Progress and the log are cleared. The network itself is not changed.')) act({ type: 'reset' });
+                if (window.confirm('Reset this attempt? Progress and the chronicle are cleared. The lock itself is not changed.')) act({ type: 'reset' });
               }}
             >
               Reset
@@ -218,20 +204,13 @@ export function Console({
                 </select>
               </label>
             )}
-            {!gm && !hacker && <p className="hint">You are watching. The GM can make you a hacker.</p>}
-            {view.canSearch && canAct && (
-              <form
-                className="inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const term = new FormData(e.currentTarget).get('term') as string;
-                  act({ type: 'search', term });
-                  e.currentTarget.reset();
-                }}
-              >
-                <Icon name="special/search" /> <input name="term" placeholder="Search the network" aria-label="Search term" />
-                <button className="btn">Search</button>
-              </form>
+            {!gm && !hacker && <p className="hint">You are watching. The GM can make you a lockpicker.</p>}
+            {canAct && (
+              <div className="btn-row">
+                <button className="btn" title="Reveals Arcane Locks and every part marked magical" onClick={() => act({ type: 'detectMagic' })}>
+                  <Icon name="special/search" /> Cast Detect Magic
+                </button>
+              </div>
             )}
             {node ? (
               <NodePanel
@@ -261,13 +240,13 @@ export function Console({
             ) : (
               <p className="hint">
                 {gm
-                  ? 'Select a node to hack it, open it or reveal it. Dim nodes with the crossed eye are hidden from players. Use "Next round" in combat to run round-based timers.'
-                  : 'Select a node to hack it or read it.'}
+                  ? 'Select a part to pick it, open it or reveal it. Dim parts with the crossed eye are hidden from players. Use "Next round" to run round-based timers such as a patrol.'
+                  : 'Select a part to pick it or look at it.'}
               </p>
             )}
             {view.copied.length > 0 && (
               <details className="panel">
-                <summary>Copied files ({view.copied.length})</summary>
+                <summary>Grabbed ({view.copied.length})</summary>
                 {view.copied.map((c) => (
                   <div key={c.id}>
                     <h3>{c.name}</h3>
@@ -280,7 +259,7 @@ export function Console({
               view={view}
               gm={gm}
               ruleset={ruleset}
-              onAdd={() => act({ type: 'gmAddHacker', name: `Hacker ${view.hackers.length + 1}` })}
+              onAdd={() => act({ type: 'gmAddHacker', name: `Picker ${view.hackers.length + 1}` })}
               onUpdate={(id, patch) => act({ type: 'gmUpdateHacker', hackerId: id, patch })}
               onRemove={(id) => act({ type: 'gmRemoveHacker', hackerId: id })}
               onReconnect={(id) => act({ type: 'gmReconnect', hackerId: id })}
@@ -290,11 +269,11 @@ export function Console({
                 <summary>GM tools</summary>
                 <div className="btn-row">
                   <button className="btn" onClick={() => act({ type: 'gmSetRoot', root: !view.root })}>
-                    {view.root ? 'Remove root access' : 'Grant root access'}
+                    {view.root ? 'Lock it again' : 'Open the whole lock'}
                   </button>
                   {anyErased && (
                     <button className="btn" onClick={() => act({ type: 'gmRestoreData' })}>
-                      Restore erased data
+                      Restore ruined contents
                     </button>
                   )}
                 </div>
@@ -365,28 +344,28 @@ function Alerts({
       )}
       {view.lockout && (
         <div className="alert alert--danger" role="alert">
-          <strong>LOCKOUT</strong> {view.lockout.nodeName} has frozen the terminal.
+          <strong>JAMMED</strong> {view.lockout.nodeName} has jammed the lock.
           {canAct && <details>
-            <summary>Bypass by hand</summary>
-            <CheckForm ruleset={ruleset} title="Bypass lockout" check={ruleset.checks.lockoutBypass} dc={view.lockout.dc} onSubmit={act.lockoutBypass} />
+            <summary>Clear the jam</summary>
+            <CheckForm ruleset={ruleset} title="Clear the jam" check={ruleset.checks.lockoutBypass} dc={view.lockout.dc} onSubmit={act.lockoutBypass} />
           </details>}
           {gm && (
             <button className="btn" onClick={act.clearLockout}>
-              Lift lockout
+              Clear jam
             </button>
           )}
         </div>
       )}
       {view.trace && (
         <div className="alert alert--danger" role="alert">
-          <strong>TRACE</strong> <span className="clock">{clockText(view.trace, now)}</span>
+          <strong>PATROL</strong> <span className="clock">{clockText(view.trace, now)}</span>
           {view.trace.paused && <span>(paused)</span>}
           {canAct && <><details>
-            <summary>Fight the trace</summary>
-            <CheckForm ruleset={ruleset} title="Bounce the trace" check={ruleset.checks.traceEvade} dc={view.trace.dc} onSubmit={act.traceFight} modifiers={modifiers} feedback={hacker?.feedback} />
+            <summary>Keep quiet (slow them)</summary>
+            <CheckForm ruleset={ruleset} title="Keep quiet" check={ruleset.checks.traceEvade} dc={view.trace.dc} onSubmit={act.traceFight} modifiers={modifiers} feedback={hacker?.feedback} />
           </details>
           <button className="btn" onClick={act.disconnect}>
-            Disconnect
+            Step away
           </button></>}
           {gm && (
             <>
@@ -402,11 +381,11 @@ function Alerts({
       )}
       {view.purge && (
         <div className="alert alert--danger" role="alert">
-          <strong>PURGE PROTOCOL</strong> erases all data in <span className="clock">{clockText(view.purge, now)}</span>
+          <strong>ACID</strong> ruins the contents in <span className="clock">{clockText(view.purge, now)}</span>
           {view.purge.paused && <span>(paused)</span>}
           {canAct && !view.purge.copyUsed && copyable.length > 0 && (
             <details>
-              <summary>Copy files out (one attempt)</summary>
+              <summary>Grab something (one attempt)</summary>
               <div className="mods">
                 {copyable.map((n) => (
                   <label key={n.id} className="check">
@@ -419,8 +398,8 @@ function Alerts({
                   </label>
                 ))}
               </div>
-              <p className="hint">Pick up to 2 in order. Success copies the first; beating the DC by 5 copies two.</p>
-              <CheckForm ruleset={ruleset} title="Copy files" check={ruleset.checks.purgeCopy} dc={view.purge.dc} onSubmit={act.purgeCopy(copyIds)} />
+              <p className="hint">Pick up to 2 in order. Success saves the first; beating the DC by 5 saves two.</p>
+              <CheckForm ruleset={ruleset} title="Grab" check={ruleset.checks.purgeCopy} dc={view.purge.dc} onSubmit={act.purgeCopy(copyIds)} />
             </details>
           )}
           {gm && (
@@ -429,7 +408,7 @@ function Alerts({
                 {view.purge.paused ? 'Resume' : 'Pause'}
               </button>
               <button className="btn" onClick={act.executePurge}>
-                Erase now
+                Ruin now
               </button>
               <button className="btn" onClick={act.cancelPurge}>
                 Cancel
@@ -440,7 +419,7 @@ function Alerts({
       )}
       {hostile.map((t) => (
         <div key={t.id} className="alert alert--danger" role="alert">
-          <strong>THREAT</strong> {t.name}: integrity {t.threat!.integrity}/{t.threat!.maxIntegrity}
+          <strong>GUARDIAN</strong> {t.name} attacks
           {t.threat!.gmHp !== null && <span> · HP {t.threat!.gmHp}</span>}
           <button className="btn" onClick={() => onSelect(t.id)}>
             Engage
@@ -449,10 +428,10 @@ function Alerts({
       ))}
       {canAct && hacker?.feedback && (
         <div className="alert alert--warn">
-          <strong>FEEDBACK</strong> {hacker.name} has disadvantage on Computers checks.
+          <strong>POISONED</strong> {hacker.name} has disadvantage on ability checks.
           <details>
-            <summary>Cleanse (one action)</summary>
-            <CheckForm ruleset={ruleset} title="Cleanse feedback" check={ruleset.checks.cleanse} dc={view.showDcs ? hacker.feedbackDc : undefined} onSubmit={act.cleanse} />
+            <summary>Treat the poison (one action)</summary>
+            <CheckForm ruleset={ruleset} title="Treat the poison" check={ruleset.checks.cleanse} dc={view.showDcs ? hacker.feedbackDc : undefined} onSubmit={act.cleanse} />
           </details>
         </div>
       )}
@@ -509,23 +488,23 @@ function NodePanel({
       <p className="readout">
         {TYPE_LABEL[node.type]}
         {node.variant && node.type === 'control' ? ` (${node.variant})` : ''} · Tier {node.tier}
-        {node.dc !== undefined && node.type !== 'entry' ? ` · DC ${node.dc}` : ''} · {node.erased ? 'erased' : node.destroyed ? 'deleted' : node.unlocked ? 'open' : 'locked'}
+        {node.dc !== undefined && node.type !== 'entry' ? ` · DC ${node.dc}` : ''} · {node.erased ? 'ruined' : node.destroyed ? 'destroyed' : node.unlocked ? 'open' : 'locked'}
       </p>
 
-      {node.erased && <p className="hint">Erased by the purge.</p>}
+      {node.erased && <p className="hint">Ruined by acid.</p>}
 
       {node.unlocked && !node.erased && (
         <>
           {node.content !== undefined && <pre className="file">{node.content}</pre>}
           {canAct && node.type === 'control' && (
             <button className="btn btn--primary" onClick={act.use}>
-              Operate {node.name}
+              Work {node.name}
             </button>
           )}
           {canAct && node.type !== 'entry' && (
             <details>
-              <summary className="hint">Something feels off? Check for a decoy</summary>
-              <CheckForm ruleset={ruleset} title="Scan for a decoy" check={ruleset.checks.spotDecoy} onSubmit={act.spot} />
+              <summary className="hint">Feels too easy? Check for a false set</summary>
+              <CheckForm ruleset={ruleset} title="Check for a false set" check={ruleset.checks.spotDecoy} onSubmit={act.spot} />
             </details>
           )}
         </>
@@ -533,7 +512,7 @@ function NodePanel({
 
       {canAct && node.rootOpenable && (
         <button className="btn btn--primary" onClick={act.rootOpen}>
-          Open with root access
+          Open (the bolt is drawn)
         </button>
       )}
 
@@ -541,7 +520,7 @@ function NodePanel({
         <>
           <CheckForm
             ruleset={ruleset}
-            title={node.type === 'skill' ? `Check: ${node.name}` : isCountermeasure(node.type) ? `Disable ${node.name}` : `Hack ${node.name}`}
+            title={node.type === 'skill' ? `Check: ${node.name}` : isCountermeasure(node.type) ? `Disarm ${node.name}` : `Pick ${node.name}`}
             check={checkLabel(ruleset, node, skill)}
             dc={node.dc}
             onSubmit={act.hack}
@@ -557,7 +536,7 @@ function NodePanel({
               e.currentTarget.reset();
             }}
           >
-            <input name="pw" placeholder="Enter password" aria-label="Password" autoComplete="off" />
+            <input name="pw" placeholder="Key or command word" aria-label="Key or command word" autoComplete="off" />
             <button className="btn">Try</button>
           </form>
         </>
@@ -581,7 +560,7 @@ function NodePanel({
             Threat: integrity {t.integrity}/{t.maxIntegrity}
           </h3>
           {!canAct && !gm ? (
-            <p className="hint">The hackers are fighting it.</p>
+            <p className="hint">The party is fighting it.</p>
           ) : atTable ? (
             gm ? (
               <label className="field">
@@ -603,10 +582,10 @@ function NodePanel({
               </fieldset>
               <p className="hint">
                 {threatAct === 'attack'
-                  ? 'Success removes 1 integrity (2 if you beat the DC by 5). Failure costs CP.'
+                  ? 'Success removes 1 integrity (2 if you beat the DC by 5). Failure ruins picks.'
                   : threatAct === 'evade'
                     ? 'Success: no damage this round, but no progress.'
-                    : 'Support: success restores 1d6 + Int modifier CP.'}
+                    : 'Support: success straightens 1d6 + modifier picks.'}
               </p>
               <CheckForm key={threatAct} ruleset={ruleset} title={`${threatAct[0]!.toUpperCase()}${threatAct.slice(1)}`} check={threatCheck} dc={node.dc} onSubmit={act.threat(threatAct)} feedback={hacker?.feedback && threatAct === 'attack'} modifiers={threatAct === 'attack' ? modifiers.filter((m) => m.id === 'feedback') : undefined} />
               <button className="btn" onClick={act.help}>
@@ -623,9 +602,9 @@ function NodePanel({
           <p className="hint">
             {node.gm.discovered ? 'Visible to players' : 'Hidden from players'}
             {node.gm.hidden ? ' · concealed' : ''}
-            {node.gm.membersOnly ? ' · members only' : ''}
-            {node.gm.password ? ` · password "${node.gm.password}"` : ''}
-            {node.gm.decoyOf ? ` · DECOY from ${node.gm.decoyOf}` : ''}
+            {node.gm.membersOnly ? ' · behind the Arcane Lock' : ''}
+            {node.gm.password ? ` · key word "${node.gm.password}"` : ''}
+            {node.gm.decoyOf ? ` · FALSE SET from ${node.gm.decoyOf}` : ''}
           </p>
           {isCountermeasure(node.type) && (
             <p className="hint">
@@ -654,12 +633,12 @@ function NodePanel({
             )}
             {isCountermeasure(node.type) && node.type !== 'fake-shell' && (
               <button className="btn" onClick={act.gmFire}>
-                Fire now
+                Spring it now
               </button>
             )}
             {isCountermeasure(node.type) && (
               <button className="btn" onClick={() => act.gmArm(!!(node.gm!.disarmed || !node.gm!.armed))}>
-                {node.gm.disarmed || !node.gm.armed ? 'Arm' : 'Switch off'}
+                {node.gm.disarmed || !node.gm.armed ? 'Arm' : 'Disarm'}
               </button>
             )}
             {t && (
@@ -698,6 +677,8 @@ function Hackers({
       </summary>
       <div className="hackers">
         {view.hackers.map((h) => {
+          // Picks only matter once something has ruined some (a guardian run in the app). Pick breakage comes in phase 4.
+          const showPicks = h.cp < h.maxCp;
           const pct = h.maxCp ? (h.cp / h.maxCp) * 100 : 0;
           return (
             <div key={h.id} className="hacker">
@@ -707,34 +688,32 @@ function Hackers({
                 ) : (
                   <strong>{h.name}</strong>
                 )}
-                <span className={h.status === 'connected' ? 'hint' : 'chip chip--danger'}>{h.status}</span>
-                {h.feedback && <span className="chip chip--warn">FEEDBACK</span>}
+                <span className={h.status === 'connected' ? 'hint' : 'chip chip--danger'}>{h.status === 'connected' ? 'at the lock' : 'stepped away'}</span>
+                {h.feedback && <span className="chip chip--warn">POISONED</span>}
               </div>
-              <div className={`cpbar ${h.cp === 0 ? 'zero' : pct <= 50 ? 'low' : ''}`} title={`CP ${h.cp}/${h.maxCp}`}>
-                <div style={{ width: `${pct}%` }} />
-              </div>
+              {showPicks && (
+                <div className={`cpbar ${h.cp === 0 ? 'zero' : pct <= 50 ? 'low' : ''}`} title={`Picks ${h.cp}/${h.maxCp}`}>
+                  <div style={{ width: `${pct}%` }} />
+                </div>
+              )}
               <div className="row hint">
-                CP {h.cp}/{h.maxCp} · failures {h.failures}
+                {showPicks ? `Picks ${h.cp}/${h.maxCp} · ` : ''}failures {h.failures}
               </div>
               {gm && (
                 <div className="row">
-                  <label>
-                    Int <input type="number" value={h.intMod} onChange={(e) => onUpdate(h.id, { intMod: Number(e.target.value) || 0 })} />
-                  </label>
-                  <label>
-                    Prof <input type="number" value={h.proficiency} onChange={(e) => onUpdate(h.id, { proficiency: Number(e.target.value) || 0 })} />
-                  </label>
-                  <label>
-                    CP <input type="number" value={h.cp} onChange={(e) => onUpdate(h.id, { cp: Number(e.target.value) || 0 })} />
-                  </label>
+                  {showPicks && (
+                    <label>
+                      Picks <input type="number" value={h.cp} onChange={(e) => onUpdate(h.id, { cp: Number(e.target.value) || 0 })} />
+                    </label>
+                  )}
                   {h.feedback && (
                     <button className="btn" onClick={() => onUpdate(h.id, { feedback: false })}>
-                      Clear feedback
+                      Cure poison
                     </button>
                   )}
                   {h.status !== 'connected' && (
                     <button className="btn" onClick={() => onReconnect(h.id)}>
-                      Reconnect
+                      Back to the lock
                     </button>
                   )}
                   {view.hackers.length > 1 && (
@@ -749,7 +728,7 @@ function Hackers({
         })}
         {gm && (
           <button className="btn" onClick={onAdd}>
-            Add hacker
+            Add lockpicker
           </button>
         )}
       </div>

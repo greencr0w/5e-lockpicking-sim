@@ -237,6 +237,7 @@ export type AttemptBlock =
   | 'not-discovered'
   | 'already-open'
   | 'parent-locked'
+  | 'requires-open'
   | 'locked-out'
   | 'disconnected'
   | 'threat'
@@ -252,6 +253,7 @@ export function attemptBlock(enc: Encounter, session: Session, nodeId: string, a
   if (ns.unlocked) return 'already-open';
   if (node.type === 'threat') return 'threat';
   if (!pathOpen(enc, session, nodeId)) return 'parent-locked';
+  if ((node.requires ?? []).some((r) => !isOpen(session, r))) return 'requires-open';
   if (session.lockout) return 'locked-out';
   const h = hackerFor(session, actor);
   if (h && h.status !== 'connected') return 'disconnected';
@@ -884,6 +886,25 @@ export function search(enc: Encounter, session: Session, rs: Ruleset, term: stri
   for (const n of found) st(s, n).discovered = true;
   if (found.length) say(s, rs, 'success', 'searchFound', { term, names: found.map((n) => n.name).join(', ') });
   else say(s, rs, 'info', 'searchNothing', { term });
+  return { session: s, found };
+}
+
+/** True if a node is magical for Detect Magic. */
+export function isMagical(node: NetNode): boolean {
+  return node.type === 'security' || node.magical === true;
+}
+
+/**
+ * Detect Magic (lock games): discovers every magical node that can be found,
+ * concealed or not, and names what it found. Needs no Search node.
+ */
+export function detectMagic(enc: Encounter, session: Session, rs: Ruleset): { session: Session; found: NetNode[] } {
+  const s = clone(session);
+  const found = enc.nodes.filter((n) => isMagical(n) && !nodeState(s, n.id).discovered && canBeFound(n, s));
+  for (const n of found) st(s, n).discovered = true;
+  const all = enc.nodes.filter((n) => isMagical(n) && nodeState(s, n.id).discovered);
+  if (all.length) say(s, rs, 'success', 'searchFound', { term: 'magic', names: all.map((n) => n.name).join(', ') });
+  else say(s, rs, 'info', 'searchNothing', { term: 'magic' });
   return { session: s, found };
 }
 

@@ -21,7 +21,8 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
 
   const create = () => {
     const rs = findRuleset(rulesetId)!;
-    const enc = createEncounter(rs);
+    const blank = createEncounter(rs, 'New lock');
+    const enc = { ...blank, nodes: blank.nodes.map((n) => (n.type === 'entry' ? { ...n, name: 'Keyhole' } : n)) };
     saveEncounter(enc);
     go(`edit/${enc.id}`);
   };
@@ -38,7 +39,7 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
         {(stale || neverExported) && (
           <div className="banner banner--warn">
             {neverExported ? 'You have not exported a backup yet.' : `Your last backup is older than your latest changes (${new Date(last!).toLocaleDateString()}).`}{' '}
-            Encounters are saved only in this browser.{' '}
+            Locks are saved only in this browser.{' '}
             <button className="btn" onClick={exportAll}>
               Export everything
             </button>
@@ -57,7 +58,7 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
             </select>
           </label>
           <button className="btn btn--primary" onClick={create}>
-            New network
+            New lock
           </button>
           <button
             className="btn"
@@ -94,7 +95,7 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
           />
         </div>
         {encounters.length === 0 ? (
-          <p className="hint">No networks yet. Make a new one, or import a file.</p>
+          <p className="hint">No locks yet. Make a new one, or import a file.</p>
         ) : (
           <ul className="list list--cards">
             {encounters.map((e) => {

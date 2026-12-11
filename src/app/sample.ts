@@ -1,7 +1,7 @@
 import { addNode, createEncounter } from '../engine';
 import type { Encounter, NetNode, Ruleset } from '../engine';
 
-type Spec = [key: string, type: NetNode['type'], parent: string, x: number, y: number, partial?: Partial<NetNode> & { guardKeys?: string[] }];
+type Spec = [key: string, type: NetNode['type'], parent: string, x: number, y: number, partial?: Partial<NetNode> & { guardKeys?: string[]; requiresKeys?: string[] }];
 
 /** A ready-made lock that uses every part type, for trying the app out. */
 export function demoEncounter(ruleset: Ruleset): Encounter {
@@ -21,7 +21,7 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     ['pin1', 'directory', 'ward', 660, 320, { name: 'First Pin', tier: 1 }],
     ['pin2', 'directory', 'ward', 900, 320, { name: 'Second Pin', tier: 2 }],
     ['pin3', 'directory', 'ward', 1240, 320, { name: 'Third Pin', tier: 3 }],
-    ['detect', 'search', 'ward', 1420, 320, { name: 'Detect Magic', tier: 1 }],
+    ['glyph', 'shockgrid', 'ward', 1420, 320, { name: 'Glyph of Warding', tier: 2, magical: true, guardKeys: ['pin3'], trigger: 'fail' }],
     ['letters', 'data', 'pin1', 480, 480, { name: 'Bundle of Letters', tier: 1, password: 'aurora', content: 'The chest in the cellar is not coin. Do not let the magistrate see the bill of sale.' }],
     ['purse', 'data', 'pin1', 640, 480, { name: 'Hidden Purse', tier: 1, membersOnly: true, content: '40 gp and a signet ring with a stranger\'s crest.' }],
     ['bell', 'alarm', 'pin1', 800, 480, { name: 'Door Bell', tier: 1, variant: 'siren' }],
@@ -30,7 +30,7 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     ['portcullis', 'control', 'pin2', 1080, 640, { name: 'Cellar Portcullis', tier: 3, variant: 'generic', content: 'The cellar portcullis rattles up.' }],
     ['needle', 'feedback', 'pin2', 1120, 480, { name: 'Poison Needle', tier: 2, guardKeys: ['shutter', 'portcullis'] }],
     ['feel', 'diagnose', 'pin2', 760, 640, { name: 'Feel the Pins', tier: 1 }],
-    ['bolt', 'root', 'pin3', 1240, 480, { name: 'Main Bolt', tier: 3 }],
+    ['bolt', 'root', 'pin3', 1240, 480, { name: 'Main Bolt', tier: 3, requiresKeys: ['pin1', 'pin2', 'pin3'] }],
     ['sale', 'data', 'pin3', 1420, 480, { name: 'Bill of Sale', tier: 3, content: 'Sold: one child of the Vahn house, to the Red Hand. Paid in full.' }],
     ['falseset', 'fake-shell', 'pin3', 1600, 480, { name: 'False Set', tier: 3, guardKeys: ['sale'], content: 'Sold: one cart and two mules, to the Red Hand. Paid in full.' }],
     ['acid', 'wipe', 'pin3', 1420, 640, { name: 'Acid Vial', tier: 2, trigger: 'fail', guardKeys: ['sale'] }],
@@ -39,8 +39,14 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     ['blade', 'shockgrid', 'pin3', 1060, 800, { name: 'Scything Blade', tier: 2, guardKeys: ['bolt'], trigger: 'fail5' }],
   ];
   for (const [key, type, parent, x, y, partial = {}] of specs) {
-    const { guardKeys, ...rest } = partial;
-    const r = addNode(enc, type, { ...rest, parentId: ids[parent], position: { x, y }, guards: (guardKeys ?? []).map((k) => ids[k]!) });
+    const { guardKeys, requiresKeys, ...rest } = partial;
+    const r = addNode(enc, type, {
+      ...rest,
+      parentId: ids[parent],
+      position: { x, y },
+      guards: (guardKeys ?? []).map((k) => ids[k]!),
+      ...(requiresKeys ? { requires: requiresKeys.map((k) => ids[k]!) } : {}),
+    });
     enc = r.encounter;
     ids[key] = r.node.id;
   }

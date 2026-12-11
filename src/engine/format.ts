@@ -91,6 +91,8 @@ function readNode(raw: unknown, i: number): NetNode {
     trigger: readTrigger(raw.trigger, at),
     variant: raw.variant == null ? null : str(raw.variant, `${at} variant`),
     membersOnly: bool(raw.membersOnly, `${at} membersOnly`, false),
+    ...(Array.isArray(raw.requires) ? { requires: raw.requires.map((g, j) => str(g, `${at} requires ${j + 1}`)) } : {}),
+    ...(raw.magical === true ? { magical: true } : {}),
     position: { x: num(pos.x ?? 0, `${at} x`), y: num(pos.y ?? 0, `${at} y`) },
     parentId: raw.parentId == null ? null : str(raw.parentId, `${at} parentId`),
   };

@@ -6,7 +6,7 @@ import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
 import { go } from '../hooks';
 import { Icon, NODE_ICON, iconFor } from '../icons';
-import { TYPE_LABEL } from '../labels';
+import { CATEGORY_LABEL, TYPE_LABEL } from '../labels';
 import { download, loadVersions, markExported, saveEncounter, slug } from '../storage';
 
 export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: Ruleset }) {
@@ -39,8 +39,10 @@ export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: 
         icon: iconFor(n, (id) => ruleset.skills.find((s) => s.id === id)?.icon ?? ruleset.tools.find((t) => t.id === id)?.icon),
         tone: isCountermeasure(n.type) ? ('countermeasure' as const) : undefined,
         tags: [
-          ...(n.membersOnly ? ['MEMBERS'] : []),
-          ...(n.password ? ['PW'] : []),
+          ...(n.membersOnly ? ['ARCANE'] : []),
+          ...(n.password ? ['KEY'] : []),
+          ...(n.magical ? ['MAGIC'] : []),
+          ...(n.requires?.length ? [`NEEDS ${n.requires.length}`] : []),
           ...(isCountermeasure(n.type) && !n.armed ? ['OFF'] : []),
         ],
       })),
@@ -61,14 +63,14 @@ export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: 
   return (
     <div className="screen screen--editor">
       <div className="toolbar">
-        <span className="toolbar__label">Add to {node?.name ?? 'Entry'}:</span>
-        {(['directory', 'data', 'firewall'] as const).map((t) => (
+        <span className="toolbar__label">Add behind {node?.name ?? encounter.nodes[0]!.name}:</span>
+        {(['directory', 'root', 'feedback'] as const).map((t) => (
           <button key={t} className="btn" onClick={() => add(t)}>
             <Icon name={NODE_ICON[t]} /> {TYPE_LABEL[t]}
           </button>
         ))}
         <select
-          aria-label="Add another node type"
+          aria-label="Add another part type"
           value=""
           onChange={(e) => {
             if (e.target.value) add(e.target.value as NodeType);
@@ -76,7 +78,7 @@ export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: 
         >
           <option value="">More…</option>
           {(['network', 'module', 'countermeasure', 'special'] as const).map((cat) => (
-            <optgroup key={cat} label={cat[0]!.toUpperCase() + cat.slice(1) + 's'}>
+            <optgroup key={cat} label={CATEGORY_LABEL[cat] ?? cat}>
               {addable
                 .filter((t) => NODE_CATEGORY[t] === cat)
                 .map((t) => (

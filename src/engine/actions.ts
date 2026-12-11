@@ -19,6 +19,7 @@ export type Action =
   | { type: 'threat'; nodeId: string; act: S.ThreatAction; check: CheckInput }
   | { type: 'threatHelp'; nodeId: string }
   | { type: 'search'; term: string }
+  | { type: 'detectMagic' }
   | { type: 'lockoutBypass'; check: CheckInput }
   | { type: 'traceFight'; check: CheckInput }
   | { type: 'disconnect' }
@@ -55,6 +56,7 @@ export const HACKER_ACTIONS = new Set<Action['type']>([
   'threat',
   'threatHelp',
   'search',
+  'detectMagic',
   'lockoutBypass',
   'traceFight',
   'disconnect',
@@ -119,6 +121,8 @@ export function applyAction(enc: Encounter, session: Session, rs: Ruleset, actio
       return S.threatAction(enc, session, rs, action.nodeId, action.act, c(action.check), o).session;
     case 'threatHelp':
       return S.threatHelp(enc, session, rs, action.nodeId, (actor && session.hackers[actor]?.name) || 'Support');
+    case 'detectMagic':
+      return S.detectMagic(enc, session, rs).session;
     case 'search':
       return S.search(enc, session, rs, String(action.term ?? '')).session;
     case 'lockoutBypass':

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNode, attemptHack, createEncounter, seededRng, startSession } from '../src/engine';
+import { addNode, applyAction, attemptBlock, attemptHack, createEncounter, seededRng, startSession, validateGraph } from '../src/engine';
 import type { Encounter } from '../src/engine';
 import { dnd5eLocks as rs, levelBand, severityForTier, TRAP_SEVERITY } from '../src/rulesets/dnd5e-locks';
 import { DEFAULT_RULESET_ID } from '../src/rulesets';
@@ -93,5 +93,56 @@ describe('D&D 5e (2014) locks ruleset', () => {
     expect(rs.terminology.network).toBe('lock');
     const text = [...Object.values(rs.phrases), ...Object.values(rs.checks)].join(' ').replace(/\{\w+\}/g, '');
     expect(text).not.toMatch(/hack|network|root|daemon|SIM|CP\b/i);
+  });
+});
+
+describe('lock mechanics added in phase 2', () => {
+  const total2 = (n: number) => ({ total: n, mode: 'normal' as const });
+
+  it('keeps a bolt shut until every required pin is set', () => {
+    let enc = createEncounter(rs);
+    const p1 = addNode(enc, 'directory', { tier: 1, name: 'Pin 1' });
+    enc = p1.encounter;
+    const p2 = addNode(enc, 'directory', { tier: 1, name: 'Pin 2' });
+    enc = p2.encounter;
+    const bolt = addNode(enc, 'root', { tier: 1, name: 'Bolt', visibleAtStart: true, requires: [p1.node.id, p2.node.id] });
+    enc = bolt.encounter;
+    let s = startSession(enc, rs);
+    expect(attemptBlock(enc, s, bolt.node.id)).toBe('requires-open');
+    s = attemptHack(enc, s, rs, p1.node.id, total2(12)).session;
+    expect(attemptBlock(enc, s, bolt.node.id)).toBe('requires-open');
+    s = attemptHack(enc, s, rs, p2.node.id, total2(12)).session;
+    expect(attemptBlock(enc, s, bolt.node.id)).toBeNull();
+  });
+
+  it('Detect Magic finds the Arcane Lock and magical parts, even concealed ones', () => {
+    let enc = createEncounter(rs);
+    const lock = addNode(enc, 'security', { tier: 2, name: 'Arcane Lock', hidden: true });
+    enc = lock.encounter;
+    const glyph = addNode(enc, 'shockgrid', { tier: 2, name: 'Glyph', magical: true });
+    enc = glyph.encounter;
+    const needle = addNode(enc, 'feedback', { tier: 2, name: 'Needle' });
+    enc = needle.encounter;
+    const s = startSession(enc, rs);
+    const after = applyAction(enc, s, rs, { type: 'detectMagic' }, { role: 'gm' });
+    const found = (id: string) => after.nodes[id]?.discovered;
+    expect(found(lock.node.id)).toBe(true);
+    expect(found(glyph.node.id)).toBe(true);
+    expect(found(needle.node.id)).toBeFalsy();
+    expect(after.log.at(-1)!.text).toMatch(/Arcane Lock/);
+  });
+
+  it('runs guardians at the table by default and drops the name Search part', () => {
+    expect(rs.settings.find((x) => x.key === 'threatsAtTable')!.default).toBe(true);
+    expect(rs.nodeTypes).not.toContain('search');
+  });
+
+  it('ships a valid demo lock that uses every part type and gates the bolt', async () => {
+    const { demoEncounter } = await import('../src/app/sample');
+    const enc = demoEncounter(rs);
+    expect(validateGraph(enc, rs)).toEqual([]);
+    expect(new Set(enc.nodes.map((n) => n.type))).toEqual(new Set(rs.nodeTypes));
+    expect(enc.nodes.find((n) => n.type === 'root')!.requires).toHaveLength(3);
+    expect(() => startSession(enc, rs)).not.toThrow();
   });
 });

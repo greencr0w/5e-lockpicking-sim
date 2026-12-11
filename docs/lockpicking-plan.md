@@ -73,7 +73,8 @@ Sources: [SRD 5.1 Traps](https://dnd-srd-sphinx.readthedocs.io/en/latest/traps.h
 ## Phases
 
 1. Rename and rebrand; replace the Esper Genesis ruleset with `dnd5e-locks` (tiers, checks, phrases, trap tables, Arcane Lock). **Done.**
-2. Replace node types, labels and icons with the lock set; remove hacking-only panels; update tests.
+2. Replace node types, labels and icons with the lock set; remove hacking-only panels; update tests. **Done (2026-12-11):** lock labels and help everywhere, icons replaced, connection type and dive crash hidden, picks bar hidden until picks are lost, guardians at the table by default, Detect Magic action (finds Arcane Locks and parts marked magical), and an all-pins gate (`requires`) for the bolt. Engine ids are unchanged.
+   - Next, agreed with Green: find-then-disarm traps, time per attempt, and other ways in (force, Knock, Dispel Magic); Reliable Talent.
 3. Lock face player view and icons.
 4. Optional: "all pins set" gate, pick breakage, trap result card.
 

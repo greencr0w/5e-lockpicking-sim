@@ -89,7 +89,8 @@ export const dnd5eLocks: Ruleset = {
     { id: 'tinkers-tools', name: "Tinker's Tools", icon: 'tool/tinkers-tools' },
     { id: 'smiths-tools', name: "Smith's Tools", icon: 'tool/smiths-tools' },
   ],
-  nodeTypes: [...NODE_TYPES],
+  /** Every engine part type except the name Search (Detect Magic is an action instead). */
+  nodeTypes: NODE_TYPES.filter((t) => t !== 'search'),
   settings: [
     { key: 'partyLevel', label: 'Character level (for trap damage)', type: 'number', default: 1, help: 'Trap damage follows the SRD tables for levels 1-4, 5-10, 11-16 and 17-20.' },
     { key: 'firewallBonus', label: 'Ward or spool pin DC bonus', type: 'number', default: 2, help: 'Added to the lock DC of ward and spool pin parts. Not added to a custom DC.' },
@@ -103,7 +104,7 @@ export const dnd5eLocks: Ruleset = {
     { key: 'fakeShellSpotBonus', label: 'False set: DC bonus to notice it', type: 'number', default: 3 },
     { key: 'connection', label: 'How the lock is worked', type: 'string', default: 'basic', options: ['basic', 'shallow', 'deep'], help: 'basic = thieves\' tools by hand, shallow = Mage Hand at range, deep = improvised tools. Only changes what happens when you run out of picks.' },
     { key: 'deepDiveDamage', label: 'Improvised tools: cut hands at 0 picks', type: 'boolean', default: false, help: 'Improvised tools only: a guardian that ruins your last pick also deals 2d10 slashing damage (DC 15 Dexterity save negates). Homebrew.' },
-    { key: 'threatsAtTable', label: 'Run guardians at the table', type: 'boolean', default: false, help: 'The app only shows guardians and tracks the HP you type in, for full combat.' },
+    { key: 'threatsAtTable', label: 'Run guardians at the table', type: 'boolean', default: true, help: 'The app only shows guardians and tracks the HP you type in, for full combat.' },
     { key: 'modRushing', label: 'Rushing (in combat) gives', type: 'string', default: 'dc', options: ['dc', 'roll'], help: '"dc" = DC +5, "roll" = disadvantage. Homebrew.' },
   ],
   defaultFailureThreshold: 3,
@@ -207,7 +208,7 @@ export const dnd5eLocks: Ruleset = {
       { id: 'dark', label: "Can't see the lock (darkness, blinded)", dc: 0, mode: 'disadvantage' },
       { id: 'mage-hand', label: 'Working it with Mage Hand at range', dc: 0, mode: 'disadvantage', help: 'Homebrew; Arcane Trickster Mage Hand Legerdemain ignores this.' },
       { id: 'rushing', label: 'Rushing (in combat)', dc: rush === 'dc' ? 5 : 0, mode: rush === 'roll' ? 'disadvantage' : null },
-      { id: 'poisoned', label: 'Poisoned', dc: 0, mode: 'disadvantage' },
+      { id: 'feedback', label: 'Poisoned', dc: 0, mode: 'disadvantage' },
     ];
   },
   defaultTrigger: {
