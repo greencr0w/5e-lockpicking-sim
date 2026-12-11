@@ -1,24 +1,26 @@
-# Runs the app behind SWAG on its own subdomain, with no ports published.
-# See deploy/README.md for setup steps.
+# 5e Lockpicking Sim behind SWAG on its own subdomain, with no ports published.
+# Uses the prebuilt image from the GitHub Container Registry:
+#
+#   docker compose pull && docker compose up -d
+#
+# Put SWAG_NETWORK=<name> in a .env file next to this one (see .env.example).
+# For a plain-http test server (Komodo or similar), use deploy/komodo-stack.yml.
+# To build from source instead, see "Building from source" in deploy/README.md.
 services:
-  eghs:
-    build: .
-    image: eghs:latest
-    container_name: eghs
+  lockpick:
+    image: ghcr.io/greencr0w/5e-lockpicking-sim:${LOCKPICK_TAG:-latest}
+    container_name: lockpick
     restart: unless-stopped
     volumes:
-      - eghs-data:/data
+      - lockpick-data:/data
     networks:
       - swag
-    # For a quick local test without SWAG, uncomment:
-    # ports:
-    #   - "8080:8080"
 
 volumes:
-  eghs-data:
+  lockpick-data:
 
 networks:
   swag:
-    # The Docker network your SWAG container is on. Change the name to match (docker network ls).
+    # The Docker network your SWAG container is on (docker network ls).
     external: true
     name: ${SWAG_NETWORK:-swag_default}
