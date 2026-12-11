@@ -6,18 +6,32 @@ import type { Puzzle, PuzzleKind, PuzzleMode } from './types';
  * random puzzle for the editor.
  */
 
-export const PUZZLE_KINDS: { id: PuzzleKind; label: string; help: string }[] = [
-  { id: 'runes', label: 'Rune sequence', help: 'Touch the glowing runes in the right order.' },
-  { id: 'rings', label: 'Rotating rings', help: 'Turn the rings until their symbols line up.' },
-  { id: 'riddle', label: 'Command word', help: 'Speak the answer to a riddle.' },
-  { id: 'sigil', label: 'Sigil tracing', help: 'Trace the sigil without lifting the stylus. A wrong trace lashes back.' },
-  { id: 'elements', label: 'Elemental keys', help: 'Set the right element in each socket.' },
+/**
+ * Every puzzle kind. `arcane` puzzles are magic: they can't be forced, and the
+ * check that earns hints is Arcana. Mechanical ones can be forced, and hints come
+ * from listening and looking closely.
+ */
+export const PUZZLE_KINDS: { id: PuzzleKind; label: string; help: string; arcane: boolean; hintCheck: string }[] = [
+  { id: 'runes', label: 'Rune sequence', help: 'Touch the glowing runes in the right order.', arcane: true, hintCheck: 'Intelligence (Arcana)' },
+  { id: 'rings', label: 'Rotating rings', help: 'Turn the rings until their symbols line up.', arcane: true, hintCheck: 'Intelligence (Arcana)' },
+  { id: 'riddle', label: 'Command word', help: 'Speak the answer to a riddle.', arcane: true, hintCheck: 'Intelligence (Arcana)' },
+  { id: 'sigil', label: 'Sigil tracing', help: 'Trace the sigil without lifting the stylus. A wrong trace lashes back.', arcane: true, hintCheck: 'Intelligence (Arcana)' },
+  { id: 'elements', label: 'Elemental keys', help: 'Set the right element in each socket.', arcane: true, hintCheck: 'Intelligence (Arcana)' },
+  { id: 'dial', label: 'Combination dial', help: 'Turn the dial to each number in turn. Listening at the dial gives the numbers away.', arcane: false, hintCheck: 'Wisdom (Perception)' },
+  { id: 'wards', label: 'Warded keyway', help: 'Cut a key blank so its bit slips past every ward. Peering into the keyway shows where the wards sit.', arcane: false, hintCheck: 'Intelligence (Investigation)' },
+  { id: 'levers', label: 'Lever tumblers', help: 'Lift each lever to exactly its gate. Lift one too far and the detector trips.', arcane: false, hintCheck: "Dexterity with thieves' tools" },
 ];
+
+export const isArcanePuzzle = (p: Puzzle) => PUZZLE_KINDS.find((k) => k.id === p.kind)?.arcane ?? true;
+
+export const DIAL_NUMBERS = 40;
+export const WARD_DEPTHS = 4;
+export const LEVER_HEIGHTS = 5;
 
 export const PUZZLE_MODES: { id: PuzzleMode; label: string; help: string }[] = [
   { id: 'and', label: 'Check and puzzle', help: 'The check and the puzzle are both needed.' },
   { id: 'or', label: 'Check or puzzle', help: 'Either one opens it.' },
-  { id: 'hints', label: 'Puzzle; checks give hints', help: 'Only the puzzle opens it. Each successful Arcana check reveals part of the answer.' },
+  { id: 'hints', label: 'Puzzle; checks give hints', help: 'Only the puzzle opens it. Each successful study check reveals part of the answer.' },
 ];
 
 export const RUNE_COUNT = 12;
@@ -137,6 +151,20 @@ export function puzzleProblems(p: Puzzle): string[] {
     case 'riddle':
       if (!normalizeWord(p.answer ?? '')) out.push('The riddle needs an answer.');
       break;
+    case 'dial':
+      if (seq.length < 2 || seq.length > 5) out.push('A dial needs 2 to 5 numbers.');
+      if (seq.some((n) => !Number.isInteger(n) || n < 0 || n >= DIAL_NUMBERS)) out.push('Dial numbers run 0 to 39.');
+      if (seq.some((n, i) => i > 0 && seq[i - 1] === n)) out.push('Two numbers in a row cannot be the same.');
+      break;
+    case 'wards':
+      if (seq.length < 3 || seq.length > 7) out.push('A key bit has 3 to 7 places.');
+      if (seq.some((n) => !Number.isInteger(n) || n < 0 || n >= WARD_DEPTHS)) out.push('Notch depths run 0 (uncut) to 3.');
+      if (seq.every((n) => n === 0)) out.push('At least one place needs a notch.');
+      break;
+    case 'levers':
+      if (seq.length < 2 || seq.length > 7) out.push('Use 2 to 7 levers.');
+      if (seq.some((n) => !Number.isInteger(n) || n < 1 || n > LEVER_HEIGHTS)) out.push('Lever heights run 1 to 5.');
+      break;
     case 'elements':
       if (!p.sockets?.length || p.sockets.length > 6) out.push('Use 1 to 6 sockets.');
       if ((p.sockets ?? []).some((e) => !(ELEMENTS as readonly string[]).includes(e))) out.push('Unknown element.');
@@ -170,6 +198,21 @@ export function randomPuzzle(kind: PuzzleKind, mode: PuzzleMode = 'and', rnd = M
       const sockets = Array.from({ length: 3 }, () => ELEMENTS[pick(ELEMENTS.length)]!);
       return { kind, mode, clue: 'Three empty sockets, each ringed with a different mark.', sockets };
     }
+    case 'dial': {
+      const seq = [pick(40)];
+      while (seq.length < 3) {
+        const n = pick(40);
+        if (n !== seq.at(-1)) seq.push(n);
+      }
+      return { kind, mode, clue: 'A brass dial, its numbers worn smooth by a thousand turns. Somewhere inside, a wheel pack waits to drop.', sequence: seq };
+    }
+    case 'wards': {
+      const seq: number[] = Array.from({ length: 5 }, () => pick(4));
+      if (!seq.some((n) => n !== 0)) seq[2] = 2;
+      return { kind, mode, clue: 'An old warded keyway, deep and dark. Iron wards jut into it at odd places.', sequence: seq };
+    }
+    case 'levers':
+      return { kind, mode, clue: 'Five levers stacked behind the keyhole, each with its own gate. A detector lever waits to catch any that rise too far.', sequence: Array.from({ length: 5 }, () => 1 + pick(5)) };
     case 'riddle':
       return { kind, mode, clue: 'The more of me you take, the more you leave behind. What am I?', answer: 'footsteps' };
   }

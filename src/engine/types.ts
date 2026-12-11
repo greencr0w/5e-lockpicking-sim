@@ -119,7 +119,7 @@ export interface NetNode {
   parentId: string | null;
 }
 
-export type PuzzleKind = 'runes' | 'rings' | 'riddle' | 'sigil' | 'elements';
+export type PuzzleKind = 'runes' | 'rings' | 'riddle' | 'sigil' | 'elements' | 'dial' | 'wards' | 'levers';
 /**
  * and: the check and the puzzle are both needed.
  * or: either one opens it.
@@ -132,7 +132,10 @@ export interface Puzzle {
   mode: PuzzleMode;
   /** What players are told: the riddle, an inscription, a clue. */
   clue: string;
-  /** runes: rune numbers 0-11 in order; rings: each ring's symbol 0-7; sigil: grid points 0-8 in drawing order. */
+  /**
+   * runes: rune numbers 0-11 in order; rings: each ring's symbol 0-7; sigil: grid points 0-8 in drawing order.
+   * dial: combination numbers 0-39; wards: notch depth 0-3 at each place along the key bit; levers: lift height 1-5 per lever.
+   */
   sequence?: number[];
   /** riddle: the answer (case, spaces and "the/a/an" are ignored). */
   answer?: string;

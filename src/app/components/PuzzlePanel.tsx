@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ELEMENTS, PUZZLE_KINDS, PUZZLE_MODES, RING_SYMBOLS, sigilAdjacent } from '../../engine';
+import { DIAL_NUMBERS, ELEMENTS, LEVER_HEIGHTS, PUZZLE_KINDS, PUZZLE_MODES, RING_SYMBOLS, WARD_DEPTHS, sigilAdjacent } from '../../engine';
 import type { Puzzle, PuzzleView } from '../../engine';
 import { ELEMENT_COLOR, RUNES, RUNE_NAMES } from '../runes';
 import { play } from '../sound';
 
 /**
  * The puzzle on an Arcane Lock (or any part with one), as something to touch:
- * runes to wake in order, rings to turn, a sigil to trace, sockets to fill, or a
- * riddle to answer. Players only ever get the parts their hints have revealed;
+ * runes to wake in order, rings to turn, a sigil to trace, sockets to fill, a
+ * riddle to answer, or (mechanical) a dial to spin, a key to cut, levers to lift. Players only ever get the parts their hints have revealed;
  * the GM also sees the answer.
  */
 export function PuzzlePanel({
@@ -36,6 +36,7 @@ export function PuzzlePanel({
       <p className="hint">
         {mode?.help}
         {puzzle.mode === 'and' && (puzzle.checkPassed ? ' The mechanism is beaten; now the puzzle.' : '')}
+        {puzzle.mode === 'hints' && kind && ` Study with ${kind.hintCheck}.`}
         {puzzle.mode === 'hints' && puzzle.maxHints > 0 && ` Hints: ${puzzle.hints} of ${puzzle.maxHints}.`}
         {puzzle.tries > 0 && ` Wrong answers: ${puzzle.tries}.`}
       </p>
@@ -44,6 +45,9 @@ export function PuzzlePanel({
       {puzzle.kind === 'sigil' && <Sigil p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
       {puzzle.kind === 'elements' && <Sockets p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
       {puzzle.kind === 'riddle' && <Riddle p={puzzle} canAct={canAct} onSolve={onSolve} />}
+      {puzzle.kind === 'dial' && <Dial p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
+      {puzzle.kind === 'wards' && <Wards p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
+      {puzzle.kind === 'levers' && <Levers p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
       {answer && <p className="puzzle__gm">GM answer: {answerText(answer)}</p>}
     </div>
   );
@@ -61,6 +65,12 @@ export function answerText(p: Puzzle): string {
       return (p.sockets ?? []).join(', ');
     case 'riddle':
       return `"${p.answer ?? ''}"`;
+    case 'dial':
+      return (p.sequence ?? []).join(' – ');
+    case 'wards':
+      return (p.sequence ?? []).map((n, i) => `place ${i + 1}: ${n} (${DEPTH_NAMES[n] ?? "?"})`).join(', ');
+    case 'levers':
+      return (p.sequence ?? []).map((n, i) => `lever ${i + 1}: ${n}`).join(', ');
   }
 }
 
@@ -304,6 +314,184 @@ function Riddle({ p, canAct, onSolve }: Omit<PartProps, 'tap'>) {
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Speak the word" aria-label="Answer" autoComplete="off" />
           <button className="btn btn--primary">Speak</button>
         </form>
+      )}
+    </>
+  );
+}
+
+const DEPTH_NAMES = ['uncut', 'shallow', 'middling', 'deep'];
+
+/** A brass combination dial: turn to a number, stop, turn to the next. */
+function Dial({ p, canAct, tap, onSolve }: PartProps) {
+  const [at, setAt] = useState(0);
+  const [seq, setSeq] = useState<number[]>([]);
+  useEffect(() => setSeq([]), [p.tries]);
+  const spin = (d: number) => {
+    tap('dialClick');
+    setAt((at + d + DIAL_NUMBERS) % DIAL_NUMBERS);
+  };
+  const R = 74;
+  return (
+    <>
+      <svg className="puzzle__dial" viewBox="-100 -100 200 200" role="img" aria-label={`Dial at ${at}`}>
+        <circle r={R + 18} className="puzzle__plate" />
+        <path d="M0 -98 l-7 0 l7 12 l7 -12 z" className="puzzle__notch" />
+        <g className="puzzle__dial-face" style={{ transform: `rotate(${(-at * 360) / DIAL_NUMBERS}deg)` }}>
+          <circle r={R} className="puzzle__ring-band" />
+          {Array.from({ length: DIAL_NUMBERS }, (_, n) => {
+            const a = (n / DIAL_NUMBERS) * Math.PI * 2 - Math.PI / 2;
+            const big = n % 5 === 0;
+            return (
+              <g key={n}>
+                <line x1={Math.cos(a) * R} y1={Math.sin(a) * R} x2={Math.cos(a) * (R - (big ? 10 : 5))} y2={Math.sin(a) * (R - (big ? 10 : 5))} className="puzzle__tick" />
+                {big && (
+                  <text x={Math.cos(a) * (R - 20)} y={Math.sin(a) * (R - 20) + 4} className="puzzle__dial-num" transform={`rotate(${(n * 360) / DIAL_NUMBERS} ${Math.cos(a) * (R - 20)} ${Math.sin(a) * (R - 20) + 4})`}>
+                    {n}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          <circle r={R - 34} className="puzzle__inner" />
+          <rect x={-5} y={-R + 36} width={10} height={2 * (R - 36)} rx={4} className="puzzle__dial-grip" />
+        </g>
+        <text y={6} className="puzzle__dial-read">
+          {at}
+        </text>
+      </svg>
+      <Known p={p} render={(v) => String(v)} />
+      {seq.length > 0 && <p className="puzzle__known-row">Stopped at: {seq.join(' – ')}</p>}
+      {canAct && (
+        <div className="puzzle__ring-ctl">
+          <span className="puzzle__ring-row">
+            <button className="btn btn--small" aria-label="Turn the dial left five" onClick={() => spin(-5)}>
+              ◀◀
+            </button>
+            <button className="btn btn--small" aria-label="Turn the dial left one" onClick={() => spin(-1)}>
+              ◀
+            </button>
+            <strong className="puzzle__dial-at">{at}</strong>
+            <button className="btn btn--small" aria-label="Turn the dial right one" onClick={() => spin(1)}>
+              ▶
+            </button>
+            <button className="btn btn--small" aria-label="Turn the dial right five" onClick={() => spin(5)}>
+              ▶▶
+            </button>
+          </span>
+          <div className="btn-row">
+            <button className="btn" disabled={seq.length >= p.length || seq.at(-1) === at} onClick={() => (tap('pinSet'), setSeq([...seq, at]))}>
+              Stop here
+            </button>
+            <button className="btn" disabled={!seq.length} onClick={() => setSeq([])}>
+              Spin it clear
+            </button>
+            <button className="btn btn--primary" disabled={seq.length !== p.length} onClick={() => onSolve(seq)}>
+              Pull the handle ({seq.length}/{p.length})
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A key blank: file a notch at each place so the bit slips past the wards. */
+function Wards({ p, canAct, tap, onSolve }: PartProps) {
+  const [cuts, setCuts] = useState<number[]>(() => p.revealed.map((v) => (v === null ? 0 : Number(v))));
+  useEffect(() => setCuts((old) => p.revealed.map((v, i) => (v === null ? (old[i] ?? 0) : Number(v)))), [p.revealed.join(',')]);
+  const W = 26;
+  const width = cuts.length * W;
+  const cut = (i: number) => {
+    if (!canAct || p.revealed[i] !== null) return;
+    tap('keyCut');
+    setCuts(cuts.map((v, j) => (j === i ? (v + 1) % WARD_DEPTHS : v)));
+  };
+  return (
+    <>
+      <svg className="puzzle__wards" viewBox={`-70 -40 ${width + 90} 90`} role="group" aria-label="Key blank">
+        {/* Shank and bow. */}
+        <circle cx={-48} cy={0} r={18} className="puzzle__key-bow" />
+        <circle cx={-48} cy={0} r={8} className="puzzle__inner" />
+        <rect x={-30} y={-5} width={34 + width} height={10} className="puzzle__key" />
+        {cuts.map((d, i) => {
+          const x = 4 + i * W;
+          const known = p.revealed[i] !== null;
+          return (
+            <g key={i} className={`puzzle__bit ${known ? 'is-known' : ''}`} onClick={() => cut(i)} role="button" aria-label={`Place ${i + 1}: ${DEPTH_NAMES[d]}`}>
+              <title>{`Place ${i + 1}: ${DEPTH_NAMES[d]}${known ? ' (you have seen this ward)' : ''}`}</title>
+              <rect x={x} y={5} width={W - 2} height={30 - d * 8} className="puzzle__key" />
+              {known && <line x1={x + W / 2 - 1} y1={44} x2={x + W / 2 - 1} y2={35 - d * 8 + 3} className="puzzle__ward" />}
+              <text x={x + W / 2 - 1} y={-12} className="puzzle__order">
+                {d}
+              </text>
+              <rect x={x} y={-24} width={W - 2} height={70} className="puzzle__hit" />
+            </g>
+          );
+        })}
+      </svg>
+      <p className="hint">{canAct ? 'Click a place on the bit to file it deeper (0 uncut to 3 deep); past 3 it starts fresh.' : 'The key bit, as cut so far.'}</p>
+      <Known p={p} render={(v) => <span title={DEPTH_NAMES[Number(v)]}>{v}</span>} />
+      {canAct && (
+        <div className="btn-row">
+          <button className="btn" onClick={() => setCuts(p.revealed.map((v) => (v === null ? 0 : Number(v))))}>
+            Fresh blank
+          </button>
+          <button className="btn btn--primary" onClick={() => onSolve(cuts)}>
+            Try the key
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A stack of lever tumblers: lift each to its gate, no further. */
+function Levers({ p, canAct, tap, onSolve }: PartProps) {
+  const [lift, setLift] = useState<number[]>(() => p.revealed.map((v) => (v === null ? 1 : Number(v))));
+  useEffect(() => setLift((old) => p.revealed.map((v, i) => (v === null ? (old[i] ?? 1) : Number(v)))), [p.revealed.join(',')]);
+  const W = 30;
+  const move = (i: number, d: number) => {
+    if (p.revealed[i] !== null) return;
+    const v = Math.max(1, Math.min(LEVER_HEIGHTS, (lift[i] ?? 1) + d));
+    if (v === lift[i]) return;
+    tap('leverLift');
+    setLift(lift.map((x, j) => (j === i ? v : x)));
+  };
+  return (
+    <>
+      <svg className="puzzle__levers" viewBox={`-10 -10 ${lift.length * W + 20} 130`} role="img" aria-label="Levers">
+        <rect x={-6} y={58} width={lift.length * W + 12} height={10} className="puzzle__bolt-stump" />
+        {lift.map((h, i) => {
+          const x = i * W;
+          const known = p.revealed[i] !== null;
+          return (
+            <g key={i} className={`puzzle__lever ${known ? 'is-known' : ''}`} transform={`translate(${x} ${-(h - 1) * 9})`}>
+              <rect x={2} y={20} width={W - 6} height={86} rx={3} />
+              <rect x={W / 2 - 6} y={50} width={6} height={24} className="puzzle__gate" />
+            </g>
+          );
+        })}
+      </svg>
+      <Known p={p} render={(v) => String(v)} />
+      {canAct && (
+        <div className="puzzle__ring-ctl">
+          {lift.map((h, i) => (
+            <span key={i} className="puzzle__ring-row">
+              Lever {i + 1}
+              <button className="btn btn--small" aria-label={`Lower lever ${i + 1}`} disabled={p.revealed[i] !== null || h <= 1} onClick={() => move(i, -1)}>
+                ▼
+              </button>
+              <strong>{h}</strong>
+              <button className="btn btn--small" aria-label={`Lift lever ${i + 1}`} disabled={p.revealed[i] !== null || h >= LEVER_HEIGHTS} onClick={() => move(i, 1)}>
+                ▲
+              </button>
+              {p.revealed[i] !== null && <span className="hint">set</span>}
+            </span>
+          ))}
+          <button className="btn btn--primary" onClick={() => onSolve(lift)}>
+            Throw the bolt
+          </button>
+        </div>
       )}
     </>
   );
