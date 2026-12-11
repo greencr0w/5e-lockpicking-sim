@@ -147,7 +147,7 @@ export const dnd5eLocks: Ruleset = {
     purgeCopy: 'Dexterity (Sleight of Hand)',
   },
   phrases: {
-    rootAccess: 'THE BOLT SLIDES via {name}. The lock is open; its remaining parts need no checks.',
+    rootAccess: 'THE BOLT SLIDES via {name}. The lock is open. Any traps still on it must be disarmed.',
     rootOverkill: 'You rake {name} (beat by {margin}) and every pin jumps: the lock is open.',
     rootOpen: 'Lock open: {name} gives without a check.',
     memberRank: '{name} is suppressed. Its +10 no longer applies.',

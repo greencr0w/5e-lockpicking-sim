@@ -1,5 +1,5 @@
 import { getNode } from './encounter';
-import { attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
+import { attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
 import { puzzleView } from './puzzle';
 import type { PuzzleView } from './puzzle';
 import { getSetting } from './ruleset';
@@ -161,7 +161,7 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
         hackable: ns.discovered && !(n.type === 'trace' && patrols) && attemptBlock(enc, session, n.id) === null,
         block: n.type === 'trace' && patrols ? 'patrol' : attemptBlock(enc, session, n.id),
         skill: n.type === 'skill' ? n.skill : null,
-        rootOpenable: ns.discovered && !(n.type === 'trace' && patrols) && canRootOpen(enc, session, n.id),
+        rootOpenable: ns.discovered && !(isCountermeasure(n.type) && lockRules(ruleset)) && canRootOpen(enc, session, n.id),
         erased: !!ns.erased,
         destroyed: !!ns.destroyed,
       };

@@ -153,3 +153,39 @@ describe('Dex and thieves\' tools proficiency', () => {
     expect(pickBonus(set({ dexMod: null }))).toBeNull();
   });
 });
+
+describe('traps behind an open lock', () => {
+  function opened() {
+    const { enc: e0, ids } = lock();
+    let enc = e0;
+    const box = addNode(enc, 'data', { name: 'Box', tier: 1, parentId: ids.p4, content: 'gold' });
+    enc = box.encounter;
+    const acid = addNode(enc, 'wipe', { name: 'Acid', tier: 1, parentId: ids.p4, guards: [box.node.id] });
+    enc = acid.encounter;
+    const needle = addNode(enc, 'feedback', { name: 'Needle', tier: 1, parentId: ids.p4, guards: [acid.node.id] });
+    enc = needle.encounter;
+    let s = startSession(enc, rs);
+    s = applyAction(enc, s, rs, { type: 'gmSetRoot', root: true }, gm);
+    s = applyAction(enc, s, rs, { type: 'gmDiscover', nodeId: acid.node.id, discovered: true }, gm);
+    return { enc, s, acid: acid.node, needle: needle.node };
+  }
+
+  it('still need disarming once the bolt is drawn', () => {
+    const { enc, s, acid } = opened();
+    expect(s.nodes[acid.id]?.discovered).toBe(true);
+    const v = buildView(enc, s, rs).nodes.find((n) => n.id === acid.id)!;
+    expect(v.rootOpenable).toBe(false);
+    expect(v.hackable).toBe(true);
+    expect(() => applyAction(enc, s, rs, { type: 'rootOpen', nodeId: acid.id }, gm)).toThrow(/does not disarm/);
+    expect(applyAction(enc, s, rs, { type: 'hack', nodeId: acid.id, check: t(15) }, gm).nodes[acid.id]?.disarmed).toBe(true);
+  });
+
+  it('a botched disarm (fail by 5+) sets the trap off, and failures still spring guarding traps', () => {
+    const { enc, s, acid, needle } = opened();
+    const out = applyAction(enc, s, rs, { type: 'hack', nodeId: acid.id, check: t(4) }, { role: 'gm', rng: seededRng(2) });
+    expect(out.purge?.nodeId).toBe(acid.id);
+    expect(out.nodes[needle.id]?.fired).toBe(true);
+    const close = applyAction(enc, s, rs, { type: 'hack', nodeId: acid.id, check: t(8) }, { role: 'gm', rng: seededRng(2) });
+    expect(close.purge).toBeNull();
+  });
+});

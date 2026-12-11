@@ -385,11 +385,15 @@ export function attemptHack(
     recordFailure(s, actor);
     pushLog(s, 'failure', 'hack-failure', rs.messages.hackFailure(node, result), { nodeId });
     s.log.at(-1)!.publicText = phrase(rs, 'secretFailure', { name: node.name });
-    if (!s.root) {
+    // Lock games: an open lock still has its traps, so failures still set them off.
+    const trapsCount = !s.root || lockRules(rs);
+    if (trapsCount) {
       for (const trap of trapsGuarding(enc, s, nodeId)) {
         const trig = triggerOf(rs, trap);
         if (trig === 'fail' || (trig === 'fail5' && result.margin <= -5)) fireTrap(enc, s, rs, trap, actor, opts);
       }
+      // Lock games: botching a disarm by 5 or more sets the trap off.
+      if (lockRules(rs) && isCountermeasure(node.type) && node.type !== 'trace' && result.margin <= -5 && isLive(s, node)) fireTrap(enc, s, rs, node, actor, opts);
       if (node.type === 'security' && result.margin <= -5) {
         for (const alarm of enc.nodes.filter((n) => n.type === 'alarm' && isLive(s, n))) fireTrap(enc, s, rs, alarm, actor, opts);
       }
@@ -397,7 +401,7 @@ export function attemptHack(
     if (s.failures === enc.failureThreshold) {
       thresholdReached = true;
       pushLog(s, 'warning', 'failure-threshold', rs.messages.failureThreshold(s.failures, enc.failureThreshold));
-      if (!s.root) {
+      if (trapsCount) {
         for (const trap of enc.nodes.filter((t) => isCountermeasure(t.type) && isLive(s, t) && triggerOf(rs, t) === 'threshold')) {
           fireTrap(enc, s, rs, trap, actor, opts);
         }
@@ -416,6 +420,7 @@ export function rootOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId: 
   if (cat !== 'module' && cat !== 'countermeasure' && cat !== 'special') throw new Error('Root does not open network nodes');
   if (node.type === 'threat') throw new Error('Threats must be fought');
   assertNotPatrol(rs, node);
+  if (lockRules(rs) && isCountermeasure(node.type)) throw new Error('An open lock does not disarm its traps. Disarm it with a check.');
   const block = attemptBlock(enc, session, nodeId);
   if (block && block !== 'locked-out') throw new Error(`Cannot open ${nodeId}: ${block}`);
   const s = clone(session);
