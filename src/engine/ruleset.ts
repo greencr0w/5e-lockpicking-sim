@@ -15,7 +15,7 @@ export interface SkillDef {
   id: string;
   name: string;
   ability: string;
-  /** Icon key under src/app/icons (for example "skill/computers"). */
+  /** Icon key under src/app/icons (for example "skill/arcana"). */
   icon: string;
 }
 

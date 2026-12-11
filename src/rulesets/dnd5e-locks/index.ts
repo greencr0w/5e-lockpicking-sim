@@ -27,21 +27,18 @@ const TIERS: TierDef[] = [
   { tier: 5, label: 'Legendary (DC 30)', example: 'Artefact reliquary, a god-forged door', dc: 30, rootThreshold: 10 },
 ];
 
-/**
- * The 18 5e skills. Arcana, History, Nature, Religion and Animal Handling borrow
- * spare icons until their own are added (plan phase 3).
- */
+/** The 18 5e skills, each with its own icon. */
 const SKILLS: SkillDef[] = [
   { id: 'athletics', name: 'Athletics', ability: 'Str', icon: 'skill/athletics' },
   { id: 'acrobatics', name: 'Acrobatics', ability: 'Dex', icon: 'skill/acrobatics' },
   { id: 'sleight-of-hand', name: 'Sleight of Hand', ability: 'Dex', icon: 'skill/sleight-of-hand' },
   { id: 'stealth', name: 'Stealth', ability: 'Dex', icon: 'skill/stealth' },
-  { id: 'arcana', name: 'Arcana', ability: 'Int', icon: 'skill/astrophysics' },
-  { id: 'history', name: 'History', ability: 'Int', icon: 'skill/lore' },
+  { id: 'arcana', name: 'Arcana', ability: 'Int', icon: 'skill/arcana' },
+  { id: 'history', name: 'History', ability: 'Int', icon: 'skill/history' },
   { id: 'investigation', name: 'Investigation', ability: 'Int', icon: 'skill/investigation' },
-  { id: 'nature', name: 'Nature', ability: 'Int', icon: 'skill/xenobiology' },
-  { id: 'religion', name: 'Religion', ability: 'Int', icon: 'skill/lore' },
-  { id: 'animal-handling', name: 'Animal Handling', ability: 'Wis', icon: 'skill/survival' },
+  { id: 'nature', name: 'Nature', ability: 'Int', icon: 'skill/nature' },
+  { id: 'religion', name: 'Religion', ability: 'Int', icon: 'skill/religion' },
+  { id: 'animal-handling', name: 'Animal Handling', ability: 'Wis', icon: 'skill/animal-handling' },
   { id: 'insight', name: 'Insight', ability: 'Wis', icon: 'skill/insight' },
   { id: 'medicine', name: 'Medicine', ability: 'Wis', icon: 'skill/medicine' },
   { id: 'perception', name: 'Perception', ability: 'Wis', icon: 'skill/perception' },
@@ -88,9 +85,9 @@ export const dnd5eLocks: Ruleset = {
   defaultSkill: 'sleight-of-hand',
   skills: SKILLS,
   tools: [
-    { id: 'thieves-tools', name: "Thieves' Tools", icon: 'trap/lockout' },
-    { id: 'tinkers-tools', name: "Tinker's Tools", icon: 'skill/mechanics' },
-    { id: 'smiths-tools', name: "Smith's Tools", icon: 'skill/athletics' },
+    { id: 'thieves-tools', name: "Thieves' Tools", icon: 'tool/thieves-tools' },
+    { id: 'tinkers-tools', name: "Tinker's Tools", icon: 'tool/tinkers-tools' },
+    { id: 'smiths-tools', name: "Smith's Tools", icon: 'tool/smiths-tools' },
   ],
   nodeTypes: [...NODE_TYPES],
   settings: [

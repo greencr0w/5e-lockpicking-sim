@@ -1,48 +1,55 @@
 Icons from https://game-icons.net, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/) unless LICENSE-game-icons.txt says CC0.
-Modified from the originals: black background removed, fill set to currentColor. Skill files renamed for Esper Genesis.
+Modified from the originals: fill set to currentColor, files renamed for the lock game.
+Icons marked * came from the @iconify-json/game-icons package (game-icons.net, CC BY 3.0), which does not record
+each icon's author. They are by the game-icons.net contributors listed in LICENSE-game-icons.txt; the exact author
+for each still needs checking on game-icons.net.
 
-core/entry.svg            delapouite/entry-door (by Delapouite)
-core/directory.svg        delapouite/open-folder (by Delapouite)
-core/firewall.svg         delapouite/firewall (by Delapouite)
-core/root.svg             lorc/crowned-skull (by Lorc)
-module/data.svg           delapouite/database (by Delapouite)
-module/control-generic.svg lorc/processor (by Lorc)
-module/control-door.svg   delapouite/closed-doors (by Delapouite)
-module/control-camera.svg delapouite/cctv-camera (by Delapouite)
-module/control-turret.svg delapouite/laser-turret (by Delapouite)
-module/control-robot.svg  delapouite/robot-antennas (by Delapouite)
-module/control-ship.svg   delapouite/spaceship (by Delapouite)
-module/security.svg       delapouite/security-gate (by Delapouite)
-trap/alarm.svg            skoll/siren (by Skoll)
-trap/feedback.svg         lorc/virus (by Lorc)
-trap/shockgrid.svg        lorc/lightning-helix (by Lorc)
-trap/lockout.svg          lorc/padlock (by Lorc)
-trap/wipe.svg             delapouite/trash-can (by Delapouite)
-trap/fake-shell.svg       lorc/crystal-ball (by Lorc) - stopgap
-special/reveal.svg        lorc/radar-sweep (by Lorc)
-special/diagnose.svg      delapouite/stethoscope (by Delapouite)
-special/trace.svg         lorc/time-bomb (by Lorc)
-special/search.svg        lorc/magnifying-glass (by Lorc)
-skill/athletics.svg       lorc/muscle-up (by Lorc)
+core/directory.svg            bouncing-spring *
+core/entry.svg                key-lock *
+core/firewall.svg             triple-lock *
+core/root.svg                 unlocking *
+module/control-camera.svg     window-bars *
+module/control-door.svg       wooden-door *
+module/control-generic.svg    cog *
+module/control-robot.svg      metal-golem-head *
+module/control-ship.svg       drawbridge *
+module/control-turret.svg     ballista *
+module/data.svg               scroll-unfurled *
+module/security.svg           rune-stone *
+module/threat.svg             mimic-chest *
 skill/acrobatics.svg      darkzaitzev/acrobatic (by DarkZaitzev)
-skill/sleight-of-hand.svg lorc/snatch (by Lorc)
-skill/stealth.svg         lorc/ninja-mask (by Lorc)
-skill/astrophysics.svg    delapouite/atom-core (by Delapouite)
-skill/computers.svg       delapouite/laptop (by Delapouite)
-skill/investigation.svg   delapouite/briefcase (by Delapouite) - stopgap
-skill/lore.svg            delapouite/greek-temple (by Delapouite)
-skill/xenobiology.svg     lorc/dna1 (by Lorc)
-skill/insight.svg         lorc/psychic-waves (by Lorc)
-skill/mechanics.svg       lorc/gears (by Lorc)
-skill/medicine.svg        sbed/medical-pack (by Sbed)
-skill/perception.svg      lorc/eyeball (by Lorc)
-skill/survival.svg        lorc/campfire (by Lorc)
+skill/animal-handling.svg     wolf-head *
+skill/arcana.svg              spell-book *
+skill/athletics.svg       lorc/muscle-up (by Lorc)
 skill/deception.svg       lorc/domino-mask (by Lorc)
+skill/history.svg             scroll-quill *
+skill/insight.svg             third-eye *
 skill/intimidation.svg    lorc/terror (by Lorc)
+skill/investigation.svg       magnifying-glass *
+skill/medicine.svg            healing *
+skill/nature.svg              oak *
+skill/perception.svg      lorc/eyeball (by Lorc)
 skill/performance.svg     lorc/drama-masks (by Lorc)
 skill/persuasion.svg      delapouite/shaking-hands (by Delapouite)
+skill/religion.svg            holy-symbol *
+skill/sleight-of-hand.svg lorc/snatch (by Lorc)
+skill/stealth.svg             hood *
+skill/survival.svg        lorc/campfire (by Lorc)
+special/diagnose.svg          lock-picking *
+special/reveal.svg            magnifying-glass *
+special/search.svg            magic-swirl *
+special/trace.svg             footsteps *
 state/disabled.svg        sbed/cancel (by Sbed)
+state/hidden-from-players.svg skoll/sight-disabled (by Skoll)
 state/locked.svg          delapouite/plain-padlock (by Delapouite)
 state/unlocked.svg        delapouite/padlock-open (by Delapouite)
-state/hidden-from-players.svg skoll/sight-disabled (by Skoll)
 state/visible-to-players.svg  delapouite/eye-target (by Delapouite)
+tool/smiths-tools.svg         anvil *
+tool/thieves-tools.svg        lockpicks *
+tool/tinkers-tools.svg        gear-hammer *
+trap/alarm.svg                ringing-bell *
+trap/fake-shell.svg           trap-mask *
+trap/feedback.svg             sewing-needle *
+trap/lockout.svg              cog-lock *
+trap/shockgrid.svg            spinning-blades *
+trap/wipe.svg                 acid *
