@@ -20,7 +20,7 @@ export function LockFace({ view, gm, selectedId, onSelect }: { view: View; gm: b
   const CH = 84; // chamber pitch
   const left = 110;
   const width = left + Math.max(1, pins.length) * CH + 170;
-  const H = 260;
+  const H = 290;
   const shear = 128; // y of the shear line
   const plugTop = shear;
   const plugBottom = 200;
@@ -43,9 +43,17 @@ export function LockFace({ view, gm, selectedId, onSelect }: { view: View; gm: b
           </linearGradient>
         </defs>
 
-        {/* Housing */}
-        <rect x={20} y={30} width={width - 40} height={H - 60} className="lf-housing" />
-        {view.daemonActive && <rect x={14} y={24} width={width - 28} height={H - 48} className="lf-arcane" />}
+        {/* Housing, with a rivet in each corner */}
+        <rect x={20} y={30} width={width - 40} height={200} className="lf-housing" />
+        {[
+          [32, 42],
+          [width - 32, 42],
+          [32, 218],
+          [width - 32, 218],
+        ].map(([cx, cy]) => (
+          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={5} className="lf-rivet" />
+        ))}
+        {view.daemonActive && <rect x={14} y={24} width={width - 28} height={212} className="lf-arcane" />}
         {/* Plug (turns when every pin is set) */}
         <rect x={left - 30} y={plugTop} width={pins.length * CH + 40} height={plugBottom - plugTop} fill="url(#lf-plug)" className="lf-plug" />
         <line x1={left - 30} x2={left + pins.length * CH + 10} y1={shear} y2={shear} className="lf-shear" />
@@ -78,11 +86,11 @@ export function LockFace({ view, gm, selectedId, onSelect }: { view: View; gm: b
               )}
               {/* Key pin */}
               <path d={`M${x + CH / 2 - 9} ${keyTop} h18 v${plugBottom - 14 - keyTop} l-9 10 l-9 -10 z`} className="lf-keypin" />
-              <text x={x + CH / 2} y={H - 12} className="lf-label">
+              <text x={x + CH / 2} y={256} className="lf-label">
                 {p.name.length > 12 ? `${p.name.slice(0, 11)}…` : p.name}
               </text>
               {p.dc !== undefined && (
-                <text x={x + CH / 2} y={H - 30} className="lf-dc">
+                <text x={x + CH / 2} y={278} className="lf-dc">
                   DC {p.dc}
                 </text>
               )}
@@ -95,12 +103,25 @@ export function LockFace({ view, gm, selectedId, onSelect }: { view: View; gm: b
           );
         })}
 
+        {/* Tension wrench in the bottom of the keyway, and a hook pick reaching the chosen pin */}
+        {(() => {
+          const i = pins.findIndex((p) => p.id === selectedId);
+          if (i < 0 || pins[i]!.unlocked) return null;
+          const px = left + i * CH + CH / 2;
+          return (
+            <g className="lf-tools" pointerEvents="none">
+              <path d={`M18 ${plugBottom - 8} H64 V${plugBottom - 22}`} className="lf-wrench" />
+              <path d={`M8 ${plugBottom - 30} L${px - 14} ${plugBottom - 30} Q${px - 4} ${plugBottom - 30} ${px - 2} ${plugBottom - 44}`} className="lf-pick" />
+            </g>
+          );
+        })()}
+
         {/* Bolt */}
         {bolts.length > 0 || pins.length > 0 ? (
           <g className={`lf-bolt ${boltOpen ? 'is-open' : ''}`} onClick={() => bolts[0] && onSelect(bolts[0].id)} role="button" aria-label={boltOpen ? 'Bolt drawn' : 'Bolt shot'}>
             <rect x={width - 150} y={140} width={110} height={34} fill="url(#lf-brass)" className="lf-bolt__bar" />
             <rect x={width - 40} y={130} width={18} height={54} className="lf-strike" />
-            <text x={width - 95} y={H - 12} className="lf-label">
+            <text x={width - 95} y={256} className="lf-label">
               {bolts[0]?.name ?? 'Bolt'}
             </text>
           </g>
@@ -111,9 +132,12 @@ export function LockFace({ view, gm, selectedId, onSelect }: { view: View; gm: b
           </text>
         )}
       </svg>
+      <p className="lockface__caption">
+        {boltOpen ? 'The bolt is drawn. The lock is open.' : pins.length ? 'Choose a pin to work it. Set every pin and the bolt draws back.' : ''}
+      </p>
       {others.length > 0 && (
         <div className="lockface__others">
-          {others.map((n) => (
+          {[...others.filter((n) => !isCountermeasure(n.type)), ...others.filter((n) => isCountermeasure(n.type))].map((n) => (
             <button
               key={n.id}
               className={`lf-chip ${n.unlocked ? 'is-open' : ''} ${isCountermeasure(n.type) ? 'is-trap' : ''} ${selectedId === n.id ? 'is-selected' : ''}`}

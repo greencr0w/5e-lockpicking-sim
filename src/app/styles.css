@@ -456,3 +456,22 @@ h1.glow::after { content: ''; display: block; height: 6px; margin-top: 0.3rem; b
 .lf-chip.is-selected { outline: 2px solid var(--verdigris); }
 .lockface__empty { text-align: center; }
 .lf-pin.is-selected .lf-chamber { stroke: #6fa89c; stroke-width: 3; animation: none; }
+
+/* ---- UX pass ---- */
+.seg--small label { font-size: 0.72rem; padding: 0.15rem 0.3rem; }
+.roll-row { display: flex; align-items: center; gap: 0.5rem; margin: 0.4rem 0; flex-wrap: wrap; }
+.roll-row .num { width: 4.5em; }
+.hack-panel h3 { margin-top: 0.4rem; }
+.lockcraft__title { margin: 0.4rem 0 0.1rem; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+/* Sidebar: the selected part gets the room; the chronicle keeps a steady strip */
+.side .inspector { flex: 1 1 auto; max-height: none; min-height: 0; }
+.side .terminal { flex: 0 0 34%; min-height: 150px; }
+/* Lock face */
+.lockface { justify-content: flex-start; padding-top: 3.6rem; }
+.lf-rivet { fill: #8a6d48; stroke: #120d09; stroke-width: 2; }
+.lf-pin:hover .lf-chamber { stroke: #b08a5a; }
+.lf-pin:hover .lf-driver { transform: translateY(-3px); }
+.lf-keyway:hover { stroke: #e0952f; }
+.lf-wrench { fill: none; stroke: #9a9088; stroke-width: 4; stroke-linecap: square; }
+.lf-pick { fill: none; stroke: #c8c0b4; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 1px 1px #000); }
+.lockface__caption { margin: 0; font-family: var(--chronicle); font-style: italic; color: var(--dim); text-align: center; }

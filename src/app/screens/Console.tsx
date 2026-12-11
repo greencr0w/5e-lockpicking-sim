@@ -57,6 +57,18 @@ export function Console({
   const { view, gm, dispatch } = ctl;
   const [selected, setSelected] = useState<string | null>(null);
   const [face, setFace] = useState(!gm);
+  // Players start with the first pin they can work already selected, so the pick form is right there.
+  const autoPicked = useRef(false);
+  useEffect(() => {
+    if (gm || autoPicked.current || selected) return;
+    const first = view.nodes
+      .filter((n) => n.hackable && (n.type === 'directory' || n.type === 'firewall' || n.type === 'root'))
+      .sort((a, b) => a.position.x - b.position.x)[0];
+    if (first) {
+      autoPicked.current = true;
+      setSelected(first.id);
+    }
+  }, [gm, selected, view.nodes]);
   const [flash, setFlash] = useState<{ id: string; kind: 'success' | 'failure' } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -141,6 +153,11 @@ export function Console({
         {view.root && <span className="chip chip--good">LOCK OPEN</span>}
         {view.rank === 'member' && <span className="chip chip--good">ARCANE LOCK SUPPRESSED</span>}
         {view.daemonActive && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">ARCANE LOCK +10</span>}
+        {canAct && (
+          <button className="btn" title="Reveals Arcane Locks and every part marked magical" onClick={() => act({ type: 'detectMagic' })}>
+            <Icon name="special/search" /> Detect Magic
+          </button>
+        )}
         <span className="spacer" />
         {gm && (
           <>
@@ -217,13 +234,6 @@ export function Console({
               </label>
             )}
             {!gm && !hacker && <p className="hint">You are watching. The GM can make you a lockpicker.</p>}
-            {canAct && (
-              <div className="btn-row">
-                <button className="btn" title="Reveals Arcane Locks and every part marked magical" onClick={() => act({ type: 'detectMagic' })}>
-                  <Icon name="special/search" /> Cast Detect Magic
-                </button>
-              </div>
-            )}
             {node ? (
               <NodePanel
                 key={node.id}
@@ -547,23 +557,12 @@ function NodePanel({
             modifiers={node.type === 'skill' ? undefined : modifiers}
             feedback={hacker?.feedback}
           />
-          <form
-            className="inline-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const pw = new FormData(e.currentTarget).get('pw') as string;
-              act.password(pw);
-              e.currentTarget.reset();
-            }}
-          >
-            <input name="pw" placeholder="Key or command word" aria-label="Key or command word" autoComplete="off" />
-            <button className="btn">Try</button>
-          </form>
         </>
       )}
 
       {canAct && !node.unlocked && !node.erased && !node.destroyed && !isCountermeasure(node.type) && node.type !== 'threat' && node.type !== 'entry' && (
         <div className="lockcraft">
+          <p className="lockcraft__title">Other ways</p>
           <details>
             <summary>Search for traps</summary>
             <CheckForm ruleset={ruleset} title={`Search ${node.name} for traps`} check="Wisdom (Perception) or Intelligence (Investigation)" onSubmit={act.searchTraps} modifiers={modifiers} feedback={hacker?.feedback} />
@@ -572,6 +571,21 @@ function NodePanel({
             <summary>Force it (loud)</summary>
             <p className="hint">Brute force with a crowbar or a shoulder. Every alarm hears it, and any patrol starts on its way.</p>
             <CheckForm ruleset={ruleset} title={`Force ${node.name}`} check="Strength (Athletics)" dc={node.dc} onSubmit={act.force} feedback={hacker?.feedback} />
+          </details>
+          <details>
+            <summary>Use a key or command word</summary>
+            <form
+              className="inline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const pw = new FormData(e.currentTarget).get('pw') as string;
+                act.password(pw);
+                e.currentTarget.reset();
+              }}
+            >
+              <input name="pw" placeholder="Key or word" aria-label="Key or command word" autoComplete="off" />
+              <button className="btn">Try</button>
+            </form>
           </details>
           <details>
             <summary>Cast a spell</summary>
