@@ -1,12 +1,12 @@
-## SWAG reverse proxy for the hacking simulator.
-## Copy to /config/nginx/proxy-confs/eghs.subdomain.conf in your SWAG volume,
+## SWAG reverse proxy for the 5e Lockpicking Sim.
+## Copy to /config/nginx/proxy-confs/lockpick.subdomain.conf in your SWAG volume,
 ## change server_name to your subdomain, then restart SWAG.
 
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
 
-    server_name eghs.*;
+    server_name lockpick.*;
 
     include /config/nginx/ssl.conf;
 
@@ -15,7 +15,7 @@ server {
     location / {
         include /config/nginx/proxy.conf;
         include /config/nginx/resolver.conf;
-        set $upstream_app eghs;
+        set $upstream_app lockpick;
         set $upstream_port 8080;
         set $upstream_proto http;
         proxy_pass $upstream_proto://$upstream_app:$upstream_port;

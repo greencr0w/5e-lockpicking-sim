@@ -75,11 +75,7 @@ Server settings (environment variables): `PORT` (8080), `DATA_DIR` (`./data`, `/
 
 ### Docker
 
-```sh
-docker compose up -d --build
-```
-
-The compose file joins the app to SWAG's Docker network without publishing ports. See [deploy/README.md](deploy/README.md) for the full setup with SWAG and Cloudflare.
+A prebuilt image is published to `ghcr.io/greencr0w/5e-lockpicking-sim` on every push to `main`. See [deploy/README.md](../deploy/README.md) for a plain-http test server (Komodo), the SWAG setup, and building from source.
 
 ## Credits and licence
 

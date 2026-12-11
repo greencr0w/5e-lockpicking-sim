@@ -1,0 +1,24 @@
+# 5e Lockpicking Sim on a plain-http test server, published on a host port.
+# In Komodo: Stacks > New Stack > mode "UI Defined", paste this file, Save, then Deploy.
+# Plain `docker compose up -d` in a folder with this file works too.
+#
+# Open http://<server address>:8081 afterwards. To use another port, change
+# only the number on the LEFT of the colon (8081); the app listens on 8080 inside.
+services:
+  lockpick:
+    image: ghcr.io/greencr0w/5e-lockpicking-sim:latest
+    container_name: lockpick
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      # Plain http only. Without this, sign-in won't stick. Remove it (or set
+      # true) once the site is served over https.
+      COOKIE_SECURE: "false"
+    volumes:
+      # Accounts, saved locks, rooms and nightly backups live here and survive
+      # redeploys and image updates.
+      - lockpick-data:/data
+
+volumes:
+  lockpick-data:
