@@ -253,6 +253,7 @@ export function Console({
           lockoutBypass: check((c) => ({ type: 'lockoutBypass', check: c })),
           clearLockout: () => act({ type: 'gmClearLockout' }),
           traceFight: check((c) => ({ type: 'traceFight', check: c })),
+          distract: (c, who) => dispatch({ type: 'distractPatrol', check: { ...c, actor: who.actor }, ...(who.by ? { by: who.by } : {}) }),
           disconnect: () => act({ type: 'disconnect' }),
           pause: (which, paused) => act({ type: 'pause', which, paused }),
           stopTrace: () => act({ type: 'gmStopTrace' }),
@@ -379,10 +380,88 @@ export function Console({
   );
 }
 
+/**
+ * Distract the patrol. Before anyone starts on the lock, anyone may (usually
+ * the lockpicker). Once picking starts, lockpickers are busy, and the others
+ * (other characters or watchers) may go once enough parts are open.
+ */
+function DistractPatrol({
+  view,
+  gm,
+  hacker,
+  ruleset,
+  onSubmit,
+}: {
+  view: View;
+  gm: boolean;
+  hacker?: HackerState;
+  ruleset: Ruleset;
+  onSubmit(c: CheckInput, who: { actor?: string; by?: string }): void;
+}) {
+  const p = view.patrol!;
+  const tooSoon = p.started && p.partsOpen <= p.after;
+  const busy = (id: string) => p.pickers.includes(id);
+  const free = view.hackers.filter((h) => !busy(h.id));
+  const [pick, setPick] = useState<string>(() => (p.started ? (free[0]?.id ?? 'other') : (view.hackers[0]?.id ?? 'other')));
+  const [by, setBy] = useState('');
+  const rule = p.started
+    ? tooSoon
+      ? `The lockpicker is busy. The others can slip away to distract the patrol once more than ${p.after} parts are open (${p.partsOpen} so far).`
+      : 'The lockpicker is busy, but the others can slip away and draw the patrol off.'
+    : 'Nobody has started on the lock yet: distract the patrol now to buy time.';
+  const status = `${p.distractions ? `Distracted ${p.distractions} time${p.distractions === 1 ? '' : 's'}; they are growing suspicious. ` : ''}`;
+
+  let reason: string | null = null;
+  let who: { actor?: string; by?: string } = {};
+  let picker: React.ReactNode = null;
+  if (gm) {
+    picker = (
+      <label className="inline-form">
+        Who goes{' '}
+        <select value={pick} onChange={(e) => setPick(e.target.value)}>
+          {view.hackers.map((h) => (
+            <option key={h.id} value={h.id}>
+              {h.name}
+              {p.started && busy(h.id) ? ' (busy picking)' : ''}
+            </option>
+          ))}
+          <option value="other">Someone else</option>
+        </select>
+        {pick === 'other' && <input aria-label="Name" placeholder="Name" value={by} maxLength={40} onChange={(e) => setBy(e.target.value)} />}
+      </label>
+    );
+    if (pick === 'other') who = { by: by || 'Someone' };
+    else who = { actor: pick };
+    if (p.started && pick !== 'other' && busy(pick)) reason = 'That character is busy at the lock.';
+    else if (tooSoon) reason = rule;
+  } else if (hacker) {
+    who = { actor: hacker.id };
+    if (p.started && busy(hacker.id)) reason = 'You are busy at the lock. Someone else must draw the patrol off.';
+    else if (tooSoon) reason = rule;
+  } else if (tooSoon) reason = rule;
+
+  return (
+    <details>
+      <summary>Distract the patrol (+{p.rounds} rounds each time)</summary>
+      <p className="hint">
+        {status}
+        {rule}
+      </p>
+      {picker}
+      {reason ? (
+        <p className="hint">{reason}</p>
+      ) : (
+        <CheckForm ruleset={ruleset} title="Distract the patrol" check={ruleset.checks.traceEvade} dc={p.dc} onSubmit={(c) => onSubmit(c, who)} feedback={hacker?.feedback} />
+      )}
+    </details>
+  );
+}
+
 interface AlertActions {
   lockoutBypass(c: CheckInput): void;
   clearLockout(): void;
   traceFight(c: CheckInput): void;
+  distract(c: CheckInput, who: { actor?: string; by?: string }): void;
   disconnect(): void;
   pause(which: 'trace' | 'purge', paused: boolean): void;
   stopTrace(): void;
@@ -450,10 +529,11 @@ function Alerts({
         <div className="alert alert--danger" role="alert">
           <strong>PATROL</strong> <span className="clock">{clockText(view.trace, now)}</span>
           {view.trace.paused && <span>(paused)</span>}
-          {canAct && <><details>
+          {view.patrol && <DistractPatrol view={view} gm={gm} hacker={hacker} ruleset={ruleset} onSubmit={act.distract} />}
+          {canAct && <>{!view.patrol && <details>
             <summary>Keep quiet (slow them)</summary>
             <CheckForm ruleset={ruleset} title="Keep quiet" check={ruleset.checks.traceEvade} dc={view.trace.dc} onSubmit={act.traceFight} modifiers={modifiers} feedback={hacker?.feedback} />
-          </details>
+          </details>}
           <button className="btn" onClick={act.disconnect}>
             Step away
           </button></>}

@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { addNode, applyAction, buildView, createEncounter, seededRng, startSession } from '../src/engine';
+import type { CheckInput, Encounter, Session } from '../src/engine';
+import { dnd5eLocks as rs } from '../src/rulesets/dnd5e-locks';
+
+const t = (n: number, actor?: string): CheckInput => ({ total: n, mode: 'normal', ...(actor ? { actor } : {}) });
+
+/** Keyhole, three pins in a row, and a patrol (DC 15) on its own beside the lock. */
+function lock(settings: Record<string, number | string | boolean> = {}) {
+  let enc: Encounter = { ...createEncounter(rs), settings: { traceRounds: 10, roundsPerAttempt: 0, ...settings } };
+  const ids: Record<string, string> = {};
+  let parent = enc.nodes[0]!.id;
+  for (const k of ['p1', 'p2', 'p3', 'p4']) {
+    const r = addNode(enc, 'directory', { name: k, tier: 1, parentId: parent });
+    enc = r.encounter;
+    ids[k] = parent = r.node.id;
+  }
+  const patrol = addNode(enc, 'trace', { name: 'Watch', tier: 2, variant: 'located', parentId: enc.nodes[0]!.id });
+  enc = patrol.encounter;
+  ids.patrol = patrol.node.id;
+  let s = startSession(enc, rs);
+  s = applyAction(enc, s, rs, { type: 'gmAddHacker', name: 'Friend' }, { role: 'gm' });
+  return { enc, ids, s };
+}
+
+const gm = { role: 'gm' as const };
+const pick = (enc: Encounter, s: Session, id: string, actor = 'h1') => applyAction(enc, s, rs, { type: 'hack', nodeId: id, check: t(30, actor) }, gm);
+const distract = (enc: Encounter, s: Session, total: number, actor?: string, by?: string) =>
+  applyAction(enc, s, rs, { type: 'distractPatrol', check: t(total, actor), ...(by ? { by } : {}) }, gm);
+
+describe('patrols', () => {
+  it('walk their rounds from the start, apart from the lock', () => {
+    const { s, ids } = lock();
+    expect(s.trace?.nodeId).toBe(ids.patrol);
+    expect(s.trace?.remaining).toBe(10);
+    expect(s.nodes[ids.patrol!]?.discovered).toBe(true);
+  });
+
+  it('cannot be picked', () => {
+    const { enc, s, ids } = lock();
+    expect(() => pick(enc, s, ids.patrol!)).toThrow(/cannot be picked/);
+    expect(buildView(enc, s, rs, { gm: true }).nodes.find((n) => n.id === ids.patrol)?.hackable).toBe(false);
+  });
+
+  it('the lockpicker can distract them before starting: +2 rounds, then DC +1', () => {
+    const { enc, s } = lock();
+    const once = distract(enc, s, 15, 'h1');
+    expect(once.trace?.remaining).toBe(12);
+    expect(once.distractions).toBe(1);
+    expect(buildView(enc, once, rs, { gm: true }).patrol?.dc).toBe(16);
+    const miss = distract(enc, once, 15, 'h1');
+    expect(miss.trace?.remaining).toBe(12);
+    const twice = distract(enc, once, 16, 'h1');
+    expect(twice.trace?.remaining).toBe(14);
+    expect(buildView(enc, twice, rs, { gm: true }).patrol?.dc).toBe(17);
+  });
+
+  it('failing by 5 or more hurries them on', () => {
+    const { enc, s } = lock();
+    expect(distract(enc, s, 10, 'h1').trace?.remaining).toBe(9);
+  });
+
+  it('once picking starts the lockpicker is busy, and others wait until more than 2 parts are open', () => {
+    const { enc, s, ids } = lock();
+    let s2 = pick(enc, s, ids.p1!);
+    expect(() => distract(enc, s2, 30, 'h1')).toThrow(/busy/);
+    expect(() => distract(enc, s2, 30, 'h2')).toThrow(/more than 2 parts/);
+    s2 = pick(enc, s2, ids.p2!);
+    expect(() => distract(enc, s2, 30, 'h2')).toThrow(/more than 2 parts/);
+    s2 = pick(enc, s2, ids.p3!);
+    expect(distract(enc, s2, 30, 'h2').trace?.remaining).toBe(12);
+    expect(() => distract(enc, s2, 30, 'h1')).toThrow(/busy/);
+    expect(distract(enc, s2, 30, undefined, 'Hireling').log.at(-1)?.text).toMatch(/Hireling draws Watch away/);
+  });
+
+  it('watchers (spectators) may distract, under their own name, but may do nothing else', () => {
+    const { enc, s, ids } = lock();
+    const w = { role: 'spectator' as const, name: 'Sam' };
+    const out = applyAction(enc, s, rs, { type: 'distractPatrol', check: t(20) }, w);
+    expect(out.log.at(-1)?.text).toMatch(/Sam draws Watch away/);
+    expect(() => applyAction(enc, s, rs, { type: 'hack', nodeId: ids.p1!, check: t(20) }, w)).toThrow(/Spectators/);
+    const started = pick(enc, s, ids.p1!);
+    expect(() => applyAction(enc, started, rs, { type: 'distractPatrol', check: t(20) }, w)).toThrow(/more than 2 parts/);
+  });
+
+  it('uses the distractRounds and distractAfter settings', () => {
+    const { enc, s, ids } = lock({ distractRounds: 3, distractAfter: 0 });
+    const s2 = pick(enc, s, ids.p1!);
+    expect(distract(enc, s2, 30, 'h2').trace?.remaining).toBe(13);
+  });
+
+  it('a patrol already on its way hurries 2 rounds when the noise limit is reached', () => {
+    const { enc, s, ids } = lock({ noiseLimit: 2 });
+    const out = applyAction(enc, s, rs, { type: 'force', nodeId: ids.p1!, check: t(1) }, { role: 'gm', rng: seededRng(1) });
+    expect(out.trace?.remaining).toBe(8);
+  });
+
+  it('the old "keep quiet" check is replaced by distraction', () => {
+    const { enc, s } = lock();
+    expect(() => applyAction(enc, s, rs, { type: 'traceFight', check: t(20) }, gm)).toThrow(/Distract/);
+  });
+});
+
+describe('Arcane Lock', () => {
+  it('raises lock DCs but not traps, patrols or guardians', () => {
+    let enc = createEncounter(rs);
+    const arc = addNode(enc, 'security', { tier: 1 });
+    enc = arc.encounter;
+    const pin = addNode(enc, 'directory', { tier: 1 });
+    enc = pin.encounter;
+    const needle = addNode(enc, 'feedback', { tier: 1, guards: [pin.node.id] });
+    enc = needle.encounter;
+    const s = startSession(enc, rs);
+    const ctx = { encounter: enc, session: s };
+    expect(rs.nodeDc(pin.node, ctx)).toBe(20);
+    expect(rs.nodeDc(needle.node, ctx)).toBe(10);
+  });
+});

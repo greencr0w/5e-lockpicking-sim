@@ -48,7 +48,8 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     ['sale', 'data', 'pin3', 1420, 480, { name: 'Bill of Sale', tier: 3, content: 'Sold: one child of the Vahn house, to the Red Hand. Paid in full.' }],
     ['falseset', 'fake-shell', 'pin3', 1600, 480, { name: 'False Set', tier: 3, guardKeys: ['sale'], content: 'Sold: one cart and two mules, to the Red Hand. Paid in full.' }],
     ['acid', 'wipe', 'pin3', 1420, 640, { name: 'Acid Vial', tier: 2, trigger: 'fail', guardKeys: ['sale'] }],
-    ['patrol', 'trace', 'pin3', 1600, 640, { name: 'Night Watch Patrol', tier: 2, variant: 'located', guardKeys: ['pin3'] }],
+    // The patrol is separate from the lock: it walks its rounds from the start.
+    ['patrol', 'trace', 'entry', 160, 640, { name: 'Night Watch Patrol', tier: 2, variant: 'located' }],
     ['guardian', 'threat', 'pin3', 1240, 640, { name: 'Animated Lock', tier: 3, guardKeys: ['bolt'] }],
     ['blade', 'shockgrid', 'pin3', 1060, 800, { name: 'Scything Blade', tier: 2, guardKeys: ['bolt'], trigger: 'fail5' }],
   ];

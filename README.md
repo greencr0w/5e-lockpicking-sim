@@ -34,7 +34,9 @@ This repository started as a copy of [greencr0w/sfhs-public](https://github.com/
 - **Feeling the pins:** missing by 1 or 2 tells you it gave a little; missing by 10 feels like stone.
 - **Maker's marks:** dwarven (hard to force), elven (quiet, felt from further off), gnomish (a hidden spring), guild (a thieves' cant hint about the traps).
 - **Condition:** rusted, oiled, frozen or flooded (thaw or drain it first, 3 rounds).
-- **Noise meter:** failures, snapped picks, forcing and Knock fill it; when full, every alarm rings and patrols set out.
+- **Noise meter:** failures, snapped picks, forcing and Knock fill it; when full, every alarm rings, patrols set out and a patrol already on its way hurries 2 rounds.
+- **Patrols** are separate from the lock: they walk their rounds from the moment the party arrives and can't be picked. Before anyone starts on the lock, the lockpicker can distract them. Once picking starts the lockpicker is busy, and the other characters or watchers (spectators) can slip away to distract them once more than 2 parts are open. Each distraction buys 2 rounds and makes them more suspicious (DC +1 next time); failing by 5 or more hurries them on a round. Both numbers are lock settings.
+- **Arcane Lock** adds +10 to picking and forcing the lock only, not to traps, patrols or guardians.
 - **Tools:** masterwork, dwarven, bent wire or a hairpin per lockpicker.
 - **Curses:** a mimic lock that bites, or a soulbound one that whispers.
 - **Behind the lock:** loot or a scene the players see once the bolt is drawn.

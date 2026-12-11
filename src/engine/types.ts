@@ -63,9 +63,11 @@ export type TrapTrigger =
   /** The network's failure count reaches the threshold. */
   | 'threshold'
   /** Only when the GM fires it. */
-  | 'manual';
+  | 'manual'
+  /** As soon as the session starts (a patrol already walking its rounds). */
+  | 'start';
 
-export const TRAP_TRIGGERS: TrapTrigger[] = ['fail', 'fail5', 'threshold', 'manual'];
+export const TRAP_TRIGGERS: TrapTrigger[] = ['fail', 'fail5', 'threshold', 'manual', 'start'];
 
 export interface Position {
   x: number;
@@ -310,4 +312,8 @@ export interface Session {
   mimicAwake?: boolean;
   /** Lock games: a gnomish spring has already jabbed. */
   springSprung?: boolean;
+  /** Lock games: lockpickers who have started working the lock (picked, forced or tried a puzzle). */
+  pickers?: string[];
+  /** Lock games: times the patrol has been drawn off. Each one makes them more suspicious (DC +1). */
+  distractions?: number;
 }

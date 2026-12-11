@@ -235,6 +235,9 @@ export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date())
   pushLog(session, 'info', 'session-start', ruleset.messages.sessionStart(enc));
   discoverFromAllOpen(enc, session);
   openingNotes(enc, session, ruleset);
+  for (const t of enc.nodes) {
+    if (isCountermeasure(t.type) && isLive(session, t) && triggerOf(ruleset, t) === 'start') fireTrap(enc, session, ruleset, t, undefined, {});
+  }
   return session;
 }
 
@@ -342,6 +345,7 @@ export function attemptHack(
   const block = attemptBlock(enc, session, nodeId, check.actor);
   if (block) throw new Error(`Cannot hack ${nodeId}: ${block}`);
   const node = getNode(enc, nodeId)!;
+  assertNotPatrol(rs, node);
   const s = clone(session);
   const dc = checkDc(enc, session, rs, node, check);
   const result = rs.resolveCheck(check, dc);
@@ -411,6 +415,7 @@ export function rootOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId: 
   const cat = NODE_CATEGORY[node.type];
   if (cat !== 'module' && cat !== 'countermeasure' && cat !== 'special') throw new Error('Root does not open network nodes');
   if (node.type === 'threat') throw new Error('Threats must be fought');
+  assertNotPatrol(rs, node);
   const block = attemptBlock(enc, session, nodeId);
   if (block && block !== 'locked-out') throw new Error(`Cannot open ${nodeId}: ${block}`);
   const s = clone(session);
@@ -680,6 +685,7 @@ function traceFinal(enc: Encounter, s: Session, rs: Ruleset, opts: Opts) {
 /** Fight the trace: success adds time, failing by 5 or more loses time. */
 export function traceAction(enc: Encounter, session: Session, rs: Ruleset, check: CheckInput, opts: Opts = {}): { session: Session; result: CheckResult } {
   if (!session.trace) throw new Error('No trace running');
+  if (patrolRules(rs)) throw new Error('Distract the patrol instead');
   const node = getNode(enc, session.trace.nodeId)!;
   const s = clone(session);
   const now = opts.now ?? Date.now();
@@ -1084,7 +1090,7 @@ export function searchTraps(enc: Encounter, session: Session, rs: Ruleset, nodeI
   if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
   const s = clone(session);
   const found = trapsGuarding(enc, s, nodeId).filter(
-    (t) => !nodeState(s, t.id).discovered && check.total >= rs.nodeDc(t, { encounter: enc, session: s }),
+    (t) => !(t.type === 'trace' && patrolRules(rs)) && !nodeState(s, t.id).discovered && check.total >= rs.nodeDc(t, { encounter: enc, session: s }),
   );
   for (const t of found) st(s, t).discovered = true;
   if (found.length) pushLog(s, 'warning', 'traps-found', `You find a trap on ${node.name}: ${found.map((t) => t.name).join(', ')}.`, { nodeId });
@@ -1223,6 +1229,7 @@ export function passiveSpot(enc: Encounter, session: Session, rs: Ruleset): Sess
     (t) =>
       isCountermeasure(t.type) &&
       t.type !== 'fake-shell' &&
+      !(t.type === 'trace' && patrolRules(rs)) &&
       isLive(session, t) &&
       !nodeState(session, t.id).discovered &&
       guardedIds(enc, t).some((g) => nodeState(session, g).discovered) &&
@@ -1286,7 +1293,14 @@ export function addNoise(enc: Encounter, s: Session, rs: Ruleset, amount: number
   if (!s.noiseAlerted && s.noise >= limit) {
     s.noiseAlerted = true;
     pushLog(s, 'warning', 'watch-alerted', 'Too much noise. Somewhere above, the watch stirs: alarms ring and patrols set out.');
+    const walking = s.trace;
     makeNoise(enc, s, rs, actor, opts);
+    if (walking && patrolRules(rs)) {
+      const node = getNode(enc, walking.nodeId)!;
+      shiftCountdown(rs, enc, walking, -2);
+      pushLog(s, 'warning', 'patrol-hurries', `The patrol heard that and quickens its step. ${remainingText(walking, opts.now ?? Date.now())} left.`, { nodeId: node.id });
+      if (countdownLeft(walking, opts.now ?? Date.now()) <= 0) traceFinal(enc, s, rs, opts);
+    }
   }
 }
 
@@ -1532,4 +1546,122 @@ function openingNotes(enc: Encounter, s: Session, rs: Ruleset) {
   if (cond[c]) pushLog(s, 'info', 'condition', cond[c]!);
   const curse = lockCurse(rs, enc);
   if (curse !== 'none') pushLog(s, 'gm', 'curse', curse === 'mimic' ? 'This lock is a mimic. It wakes on the first failed pick.' : 'This lock is soulbound. It whispers on every failed pick.', { gmOnly: true });
+}
+
+// ---------------------------------------------------------------- patrols (5e Lockpicking Sim)
+// A patrol is its own thing, not a trap on a pin: it walks its rounds from the
+// start, can't be picked, and is held off by distracting it. Only rulesets with
+// the distractRounds setting use these rules; others keep the hacking trace.
+
+/** True when the ruleset runs patrols as distractable walkers rather than hackable traces. */
+export function patrolRules(rs: Ruleset): boolean {
+  return rs.settings.some((d) => d.key === 'distractRounds');
+}
+
+function assertNotPatrol(rs: Ruleset, node: NetNode) {
+  if (node.type === 'trace' && patrolRules(rs)) throw new Error('A patrol cannot be picked. Distract it instead.');
+}
+
+/** Moves a countdown by whole rounds (seconds mode: rounds times the round length). */
+function shiftCountdown(rs: Ruleset, enc: Encounter, c: Countdown, rounds: number) {
+  if (c.unit === 'rounds') c.remaining = Math.max(0, c.remaining + rounds);
+  else {
+    const secs = rounds * roundSeconds(rs, enc);
+    if (c.endsAt !== null) c.endsAt += secs * 1000;
+    else c.remaining = Math.max(0, c.remaining + secs);
+  }
+}
+
+function countdownLeft(c: Countdown, now: number): number {
+  return c.unit === 'seconds' && c.endsAt !== null ? c.endsAt - now : c.remaining;
+}
+
+/** Notes that a lockpicker has started on the lock. From then on they are too busy to distract the patrol. */
+export function markPicker(session: Session, actor?: string): Session {
+  const h = hackerFor(session, actor);
+  if (!h || session.pickers?.includes(h.id)) return session;
+  const s = clone(session);
+  s.pickers = [...(s.pickers ?? []), h.id];
+  return s;
+}
+
+/** Lock parts opened so far (pins, wards, the bolt and so on), not counting traps or the keyhole itself. */
+export function partsOpen(enc: Encounter, session: Session): number {
+  return enc.nodes.filter((n) => n.type !== 'entry' && n.locked && !isCountermeasure(n.type) && isOpen(session, n.id)).length;
+}
+
+/** Parts that must be open before people other than the lockpicker can distract the patrol. */
+export function distractAfter(rs: Ruleset, enc: Encounter): number {
+  return Math.max(0, Math.floor(lockSetting<number>(rs, enc, 'distractAfter', 2)));
+}
+
+/** Rounds a successful distraction buys. */
+export function distractRounds(rs: Ruleset, enc: Encounter): number {
+  return Math.max(0, Math.floor(lockSetting<number>(rs, enc, 'distractRounds', 2)));
+}
+
+/** The DC to distract the patrol now: its own DC, +1 for every earlier distraction. */
+export function distractDc(enc: Encounter, session: Session, rs: Ruleset, check?: CheckInput): number | null {
+  const node = session.trace ? getNode(enc, session.trace.nodeId) : undefined;
+  if (!node) return null;
+  return checkDc(enc, session, rs, node, check, session.distractions ?? 0);
+}
+
+export type DistractBlock = 'no-patrol' | 'busy' | 'too-soon';
+
+/**
+ * Who may distract the patrol. Before anyone starts on the lock, anyone (the
+ * lockpicker included). Once picking starts, the lockpicker is busy, and the
+ * others can only slip away once more than `distractAfter` parts are open.
+ */
+export function distractBlock(enc: Encounter, session: Session, rs: Ruleset, actor?: string): DistractBlock | null {
+  if (!session.trace || !patrolRules(rs)) return 'no-patrol';
+  const started = (session.pickers ?? []).length > 0;
+  if (!started) return null;
+  if (actor && session.pickers!.includes(actor)) return 'busy';
+  if (partsOpen(enc, session) <= distractAfter(rs, enc)) return 'too-soon';
+  return null;
+}
+
+/**
+ * Distract the patrol. Success buys `distractRounds` rounds and makes them more
+ * suspicious (DC +1 next time). Failing by 5 or more hurries them on by a round.
+ */
+export function distractPatrol(
+  enc: Encounter,
+  session: Session,
+  rs: Ruleset,
+  check: CheckInput,
+  who: { actor?: string; name?: string } = {},
+  opts: Opts = {},
+): { session: Session; result: CheckResult } {
+  const actor = who.actor && session.hackers[who.actor] ? who.actor : undefined;
+  const block = distractBlock(enc, session, rs, actor);
+  if (block === 'no-patrol') throw new Error('There is no patrol on its way to distract');
+  if (block === 'busy') throw new Error(`${session.hackers[actor!]!.name} is busy at the lock. Someone else must draw the patrol off.`);
+  if (block === 'too-soon') throw new Error(`The others can only slip away to distract the patrol once more than ${distractAfter(rs, enc)} parts of the lock are open.`);
+  const now = opts.now ?? Date.now();
+  const node = getNode(enc, session.trace!.nodeId)!;
+  const s = clone(session);
+  const t = s.trace!;
+  const name = (actor ? s.hackers[actor]!.name : who.name?.trim()) || 'Someone';
+  const result = rs.resolveCheck(check, distractDc(enc, session, rs, check)!);
+  if (result.success) {
+    s.distractions = (s.distractions ?? 0) + 1;
+    shiftCountdown(rs, enc, t, distractRounds(rs, enc));
+    const text = `DISTRACTED: ${name} draws ${node.name} away. ${remainingText(t, now)} until they are back, and they are growing suspicious.`;
+    pushLog(s, 'success', 'patrol-distracted', `${text} ${result.total} vs DC ${result.dc}; next time DC ${result.dc + 1}.`, { nodeId: node.id });
+    s.log.at(-1)!.publicText = text;
+  } else if (result.margin <= -5) {
+    shiftCountdown(rs, enc, t, -1);
+    const text = `${node.name} sees through ${name}'s ruse and hurries on. ${remainingText(t, now)} left.`;
+    pushLog(s, 'failure', 'patrol-not-fooled', `${text} ${result.total} vs DC ${result.dc}.`, { nodeId: node.id });
+    s.log.at(-1)!.publicText = text;
+  } else {
+    const text = `${node.name} doesn't take ${name}'s bait. ${remainingText(t, now)} left.`;
+    pushLog(s, 'info', 'patrol-ignores', `${text} ${result.total} vs DC ${result.dc}.`, { nodeId: node.id });
+    s.log.at(-1)!.publicText = text;
+  }
+  if (countdownLeft(t, now) <= 0) traceFinal(enc, s, rs, opts);
+  return { session: s, result };
 }

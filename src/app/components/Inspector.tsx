@@ -20,7 +20,7 @@ const TYPE_HELP: Record<string, string> = {
   lockout: 'Jams the lock. Nothing more can be picked until it is cleared with Strength or thieves\' tools.',
   wipe: 'Acid vial: after a warning, ruins every Contents part. The picker gets one grab to save something.',
   'fake-shell': 'False set: a narrow success (beat by less than 5) on a guarded part only feels set. Players see the text below. Noticing it: Investigation at DC +3.',
-  trace: 'A patrol on its way. Counts down, then arrives. Stealth checks slow it.',
+  trace: 'A patrol walking its rounds, separate from the lock. Counts down from the start, then arrives. It cannot be picked: the lockpicker can distract it before starting, and the others once more than 2 parts are open (+2 rounds each time, DC +1 as they grow suspicious).',
   reveal: 'Once open, shows every concealed part.',
   diagnose: 'Once open, players see every DC.',
   search: 'Not used: Detect Magic is an action players take.',
@@ -31,6 +31,7 @@ const TRIGGER_LABEL: Record<TrapTrigger, string> = {
   fail5: 'Failing a guarded node by 5 or more',
   threshold: 'Failure threshold reached (anywhere)',
   manual: 'Only when the GM fires it',
+  start: 'As soon as the party reaches the lock',
 };
 
 const VARIANTS: Partial<Record<NetNode['type'], { label: string; options: [string, string][] }>> = {
