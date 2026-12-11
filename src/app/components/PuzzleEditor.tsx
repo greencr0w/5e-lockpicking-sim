@@ -4,17 +4,17 @@ import type { Puzzle, PuzzleKind } from '../../engine';
 import { RuneGlyph, answerText } from './PuzzlePanel';
 
 /** Editor for a part's puzzle: kind, how it combines with the check, the clue and the answer. */
-export function PuzzleEditor({ puzzle, onChange }: { puzzle: Puzzle | undefined; onChange(p: Puzzle | undefined): void }) {
+export function PuzzleEditor({ puzzle, arcane = true, onChange }: { puzzle: Puzzle | undefined; /** Magical part: start with a rune puzzle, otherwise a lever lock. */ arcane?: boolean; onChange(p: Puzzle | undefined): void }) {
   if (!puzzle) {
     return (
       <label className="check" title="Players must solve a puzzle as well as (or instead of) making the check">
-        <input type="checkbox" checked={false} onChange={() => onChange(randomPuzzle('runes'))} /> Add a puzzle
+        <input type="checkbox" checked={false} onChange={() => onChange(randomPuzzle(arcane ? 'runes' : 'levers'))} /> Add a puzzle
       </label>
     );
   }
   const problems = puzzleProblems(puzzle);
   const set = (patch: Partial<Puzzle>) => onChange({ ...puzzle, ...patch });
-  const numbered = puzzle.kind === 'runes' || puzzle.kind === 'rings' || puzzle.kind === 'sigil';
+  const numbered = puzzle.kind !== 'riddle' && puzzle.kind !== 'elements';
   return (
     <fieldset className="puzzle-edit">
       <legend>
@@ -25,10 +25,14 @@ export function PuzzleEditor({ puzzle, onChange }: { puzzle: Puzzle | undefined;
       <label className="field">
         Kind
         <select value={puzzle.kind} onChange={(e) => onChange(randomPuzzle(e.target.value as PuzzleKind, puzzle.mode))}>
-          {PUZZLE_KINDS.map((k) => (
-            <option key={k.id} value={k.id}>
-              {k.label}
-            </option>
+          {[true, false].map((magic) => (
+            <optgroup key={String(magic)} label={magic ? 'Arcane (cannot be forced)' : 'Mechanical'}>
+              {PUZZLE_KINDS.filter((k) => k.arcane === magic).map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.label}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
         <span className="hint">{PUZZLE_KINDS.find((k) => k.id === puzzle.kind)?.help}</span>
@@ -92,16 +96,26 @@ export function PuzzleEditor({ puzzle, onChange }: { puzzle: Puzzle | undefined;
   );
 }
 
-/** The answer of a rune, ring or sigil puzzle as numbers counted from 1, with a preview. */
+/** How each numbered kind is written in the editor: shown as stored plus `offset`. */
+const NUMBERED: Partial<Record<PuzzleKind, { label: string; offset: number; range: string; note?: string }>> = {
+  runes: { label: 'Runes in order', offset: 1, range: '1 to 12' },
+  rings: { label: 'Symbol on each ring', offset: 1, range: '1 to 8' },
+  sigil: { label: 'Points in drawing order', offset: 1, range: '1 to 9', note: 'points run 1-3 across the top, 7-9 across the bottom' },
+  dial: { label: 'Dial numbers in order', offset: 0, range: '0 to 39' },
+  wards: { label: 'Notch depth at each place of the bit', offset: 0, range: '0 uncut to 3 deep' },
+  levers: { label: 'Lift for each lever', offset: 0, range: '1 to 5' },
+};
+
+/** The answer of a numbered puzzle, as the GM writes it, with a rune preview where it helps. */
 function NumberList({ puzzle, onChange }: { puzzle: Puzzle; onChange(seq: number[]): void }) {
   const seq = puzzle.sequence ?? [];
-  const [text, setText] = useState(seq.map((n) => n + 1).join(', '));
-  useEffect(() => setText(seq.map((n) => n + 1).join(', ')), [seq.join(',')]);
-  const max = puzzle.kind === 'runes' ? 12 : puzzle.kind === 'rings' ? 8 : 9;
-  const label = puzzle.kind === 'runes' ? 'Runes in order' : puzzle.kind === 'rings' ? 'Symbol on each ring' : 'Points in drawing order';
+  const spec = NUMBERED[puzzle.kind] ?? { label: 'Answer', offset: 0, range: 'numbers' };
+  const show = (ns: number[]) => ns.map((n) => n + spec.offset).join(', ');
+  const [text, setText] = useState(show(seq));
+  useEffect(() => setText(show(seq)), [seq.join(','), puzzle.kind]);
   return (
     <label className="field">
-      {label} <span className="hint">(1 to {max}, separated by commas{puzzle.kind === 'sigil' ? '; points run 1-3 across the top, 7-9 across the bottom' : ''})</span>
+      {spec.label} <span className="hint">({spec.range}, separated by commas{spec.note ? `; ${spec.note}` : ''})</span>
       <input
         value={text}
         onChange={(e) => {
@@ -109,11 +123,11 @@ function NumberList({ puzzle, onChange }: { puzzle: Puzzle; onChange(seq: number
           const nums = e.target.value
             .split(/[\s,]+/)
             .filter(Boolean)
-            .map((x) => Number(x) - 1);
+            .map((x) => Number(x) - spec.offset);
           if (nums.every((n) => Number.isInteger(n))) onChange(nums);
         }}
       />
-      {puzzle.kind !== 'sigil' && (
+      {(puzzle.kind === 'runes' || puzzle.kind === 'rings') && (
         <span className="puzzle-edit__preview">
           {seq.map((n, i) => (
             <RuneGlyph key={i} i={n} size={18} />

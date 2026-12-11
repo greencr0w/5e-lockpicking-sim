@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { play, playFor } from '../sound';
 import { fxFor, trigger } from '../fx';
-import { TOOL_QUALITY, isCountermeasure } from '../../engine';
+import { PUZZLE_KINDS, TOOL_QUALITY, isCountermeasure } from '../../engine';
 import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode } from '../../engine';
 import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
@@ -16,6 +16,9 @@ import type { Prefs } from '../storage';
 
 const ABILITY: Record<string, string> = { Str: 'Strength', Dex: 'Dexterity', Con: 'Constitution', Int: 'Intelligence', Wis: 'Wisdom', Cha: 'Charisma' };
 
+
+/** How a hint check reads for each mechanical puzzle. */
+const STUDY_VERB: Record<string, string> = { dial: 'Listen at', wards: 'Peer into', levers: 'Feel out' };
 
 const BLOCK_TEXT: Record<string, string> = {
   'not-discovered': 'Players have not found this part yet.',
@@ -621,14 +624,14 @@ function NodePanel({
             ruleset={ruleset}
             title={
               node.puzzle?.mode === 'hints'
-                ? `Study ${node.name}`
+                ? `${STUDY_VERB[node.puzzle.kind] ?? 'Study'} ${node.name}`
                 : node.type === 'skill'
                   ? `Check: ${node.name}`
                   : isCountermeasure(node.type)
                     ? `Disarm ${node.name}`
                     : `Pick ${node.name}`
             }
-            check={node.puzzle?.mode === 'hints' ? 'Intelligence (Arcana)' : checkLabel(ruleset, node, skill)}
+            check={node.puzzle?.mode === 'hints' ? (PUZZLE_KINDS.find((k) => k.id === node.puzzle!.kind)?.hintCheck ?? 'Intelligence (Arcana)') : checkLabel(ruleset, node, skill)}
             dc={node.dc}
             onSubmit={act.hack}
             modifiers={node.type === 'skill' || node.puzzle?.mode === 'hints' ? undefined : modifiers}

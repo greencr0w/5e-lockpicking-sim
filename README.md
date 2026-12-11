@@ -30,6 +30,7 @@ This repository started as a copy of [greencr0w/sfhs-public](https://github.com/
 ## Lock character
 
 - **Arcane Lock puzzles:** rune sequence, rotating rings, a command-word riddle, sigil tracing (a wrong trace lashes back) and elemental keys. Each is set to need the check and the puzzle, either one, or the puzzle only with Arcana checks earning hints. Players never receive the answer, only what their hints reveal. Knock and Dispel Magic still work.
+- **Mechanical puzzles** on any lock part: a combination dial (listen for the wheels with Perception), a warded keyway (cut a key blank to slip past the wards; Investigation reveals them) and lever tumblers (lift each to its gate; thieves' tools find them). Unlike arcane puzzles they can be forced. See [docs/puzzles.md](docs/puzzles.md), which also maps each puzzle to a hacking-tool equivalent.
 - **Feeling the pins:** missing by 1 or 2 tells you it gave a little; missing by 10 feels like stone.
 - **Maker's marks:** dwarven (hard to force), elven (quiet, felt from further off), gnomish (a hidden spring), guild (a thieves' cant hint about the traps).
 - **Condition:** rusted, oiled, frozen or flooded (thaw or drain it first, 3 rounds).

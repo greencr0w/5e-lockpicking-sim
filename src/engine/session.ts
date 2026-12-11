@@ -4,7 +4,7 @@ import type { Rng } from './dice';
 import { getSetting, phrase } from './ruleset';
 import type { CheckResult, PhraseKey, Ruleset } from './ruleset';
 import { NODE_CATEGORY, isCountermeasure } from './types';
-import { checkAnswer, maxHints } from './puzzle';
+import { checkAnswer, isArcanePuzzle, maxHints } from './puzzle';
 import type {
   CheckInput,
   ConnectionType,
@@ -1102,7 +1102,7 @@ export function forceOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId:
   if (isCountermeasure(node.type) || node.type === 'threat') throw new Error('Traps and guardians cannot be forced');
   const block = attemptBlock(enc, session, nodeId, check.actor);
   if (block && block !== 'requires-open' && block !== 'puzzle') throw new Error(`Cannot force ${node.name}: ${block}`);
-  if (node.puzzle && node.puzzle.mode !== 'or' && !nodeState(session, nodeId).puzzleSolved) throw new Error(`Magic holds ${node.name}. Brute force will not open it.`);
+  if (node.puzzle && isArcanePuzzle(node.puzzle) && node.puzzle.mode !== 'or' && !nodeState(session, nodeId).puzzleSolved) throw new Error(`Magic holds ${node.name}. Brute force will not open it.`);
   const s = clone(session);
   const result = rs.resolveCheck(check, checkDc(enc, s, rs, node, check, forceDcAdjust(rs, enc)));
   if (result.success) {
@@ -1345,6 +1345,23 @@ const PUZZLE_NAMES: Record<string, string> = {
   riddle: 'riddle',
   sigil: 'sigil',
   elements: 'sockets',
+  dial: 'dial',
+  wards: 'wards',
+  levers: 'levers',
+};
+
+/** What a wrong answer looks and sounds like, per puzzle kind. */
+const WRONG_TEXT: Record<string, string> = {
+  dial: 'The handle will not turn. The wheels have not dropped.',
+  wards: 'The cut key catches on a ward and will not turn.',
+  levers: 'A lever rises too far and the detector trips with a click. Everything drops back.',
+};
+
+/** What a hint feels like, per puzzle kind. */
+const HINT_TEXT: Record<string, string> = {
+  dial: 'With an ear to the door you hear a wheel drop into place',
+  wards: 'Peering into the keyway with a candle, you make out another ward',
+  levers: 'Your pick finds the gate of another lever',
 };
 
 /**
@@ -1364,19 +1381,20 @@ export function puzzleHack(enc: Encounter, session: Session, rs: Ruleset, nodeId
   const what = PUZZLE_NAMES[p.kind] ?? 'puzzle';
   if (p.mode === 'and') {
     ns.checkPassed = true;
-    pushLog(s, 'success', 'puzzle-check', `${node.name} yields to your skill, but its ${what} still bar the way. ${result.total} vs DC ${result.dc}.`, { nodeId });
-    s.log.at(-1)!.publicText = `${node.name} yields to your skill, but its ${what} still bar the way.`;
+    const still = isArcanePuzzle(p) ? `${node.name} yields to your skill, but its ${what} still bar the way.` : `The first of ${node.name} yields to your pick, but its ${what} still hold.`;
+    pushLog(s, 'success', 'puzzle-check', `${still} ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = still;
   } else {
     ns.hints = Math.min(maxHints(p), (ns.hints ?? 0) + 1);
     const done = ns.hints >= maxHints(p);
     pushLog(
       s,
       'success',
-      'puzzle-hint',
-      `Study of ${node.name} reveals part of the ${what} (${ns.hints} of ${maxHints(p)}).${done ? ' That is all study can tell you.' : ''} ${result.total} vs DC ${result.dc}.`,
+      isArcanePuzzle(p) ? 'puzzle-hint' : `${p.kind}-hint`,
+      `${HINT_TEXT[p.kind] ?? `Study of ${node.name} reveals part of the ${what}`} (${ns.hints} of ${maxHints(p)}).${done ? ' That is all study can tell you.' : ''} ${result.total} vs DC ${result.dc}.`,
       { nodeId },
     );
-    s.log.at(-1)!.publicText = `Study of ${node.name} reveals part of the ${what}.`;
+    s.log.at(-1)!.publicText = `${HINT_TEXT[p.kind] ?? `Study of ${node.name} reveals part of the ${what}`}.`;
   }
   return { session: s, result };
 }
@@ -1400,8 +1418,14 @@ export function solvePuzzle(enc: Encounter, session: Session, rs: Ruleset, nodeI
     pushLog(
       s,
       'success',
-      'puzzle-solved',
-      opens ? `The ${what} answer. ${node.name} opens.` : `The ${what} fall quiet. Now the mechanism of ${node.name} itself.`,
+      isArcanePuzzle(p) ? 'puzzle-solved' : 'mech-solved',
+      isArcanePuzzle(p)
+        ? opens
+          ? `The ${what} answer. ${node.name} opens.`
+          : `The ${what} fall quiet. Now the mechanism of ${node.name} itself.`
+        : opens
+          ? `The ${what} give${p.kind === 'dial' ? 's' : ''} way. ${node.name} opens.`
+          : `The ${what} give${p.kind === 'dial' ? 's' : ''} way. Now the rest of ${node.name}.`,
       { nodeId },
     );
     if (opens) logDiscovered(s, rs, onUnlock(enc, s, rs, node));
@@ -1409,7 +1433,7 @@ export function solvePuzzle(enc: Encounter, session: Session, rs: Ruleset, nodeI
   }
   ns.puzzleTries = (ns.puzzleTries ?? 0) + 1;
   recordFailure(s, who?.id);
-  pushLog(s, 'failure', 'puzzle-wrong', `The ${what} flare and fade. That was not the answer.`, { nodeId });
+  pushLog(s, 'failure', isArcanePuzzle(p) ? 'puzzle-wrong' : 'mech-wrong', WRONG_TEXT[p.kind] ?? `The ${what} flare and fade. That was not the answer.`, { nodeId });
   if (p.kind === 'sigil') {
     pushLog(
       s,

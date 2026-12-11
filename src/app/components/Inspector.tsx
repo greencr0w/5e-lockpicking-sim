@@ -247,8 +247,8 @@ export function NodeInspector({
               Magical (Detect Magic finds it)
             </label>
           )}
-          {!isCountermeasure(node.type) && node.type !== 'threat' && (node.type === 'security' || node.magical || node.puzzle) && (
-            <PuzzleEditor puzzle={node.puzzle} onChange={(puzzle) => onChange({ puzzle })} />
+          {!isCountermeasure(node.type) && node.type !== 'threat' && node.type !== 'entry' && (
+            <PuzzleEditor puzzle={node.puzzle} arcane={node.type === 'security' || node.magical === true} onChange={(puzzle) => onChange({ puzzle })} />
           )}
           <label className="check">
             <input type="checkbox" checked={node.locked} onChange={(e) => onChange({ locked: e.target.checked })} />

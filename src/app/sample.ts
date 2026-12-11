@@ -15,7 +15,12 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     ['ledger', 'data', 'latch', 0, 320, { name: 'Clerk\'s Ledger', tier: 0, content: 'Day 41: Lord Vahn, 300 gp, at 20% a month.\nDay 42: the master says the cellar word is still "aurora". Change it, master.' }],
     ['grille', 'control', 'latch', 170, 320, { name: 'Iron Grille', tier: 1, variant: 'door', content: 'The iron grille swings open onto the stair.' }],
     ['inspect', 'reveal', 'latch', 320, 320, { name: 'Scratched Keyplate', tier: 1 }],
-    ['ward', 'firewall', 'entry', 680, 160, { name: 'Warded Keyway', tier: 1 }],
+    ['ward', 'firewall', 'entry', 680, 160, {
+        name: 'Warded Keyway',
+        tier: 1,
+        // Mechanical puzzle: pick past the wards, or cut a blank that slips by them.
+        puzzle: { kind: 'wards', mode: 'or', clue: 'An old warded keyway, deep and dark. Iron wards jut into it at odd places. A blank key hangs from the clerk\'s nail.', sequence: [1, 3, 0, 2, 1] },
+      }],
     ['jam', 'lockout', 'entry', 1180, 160, { name: 'Jamming Plate', tier: 1 }],
     ['arcane', 'security', 'ward', 480, 320, {
         name: 'Arcane Lock',

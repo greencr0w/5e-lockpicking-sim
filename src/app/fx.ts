@@ -58,11 +58,11 @@ export function fxFor(events: string[]): { kind: FxKind; strength: FxStrength } 
   if (has('watch-alerted')) return { kind: 'gust', strength: 3 };
   if (has('puzzle-solved')) return { kind: 'arcane', strength: 2 };
   if (has('whisper')) return { kind: 'gust', strength: 2 };
-  if (has('gnome-spring', 'puzzle-wrong')) return { kind: 'jolt', strength: 1 };
+  if (has('gnome-spring', 'puzzle-wrong', 'mech-wrong')) return { kind: 'jolt', strength: 1 };
   if (has('pick-broken', 'picks-out', 'cpZero')) return { kind: 'jolt', strength: 2 };
   if (has('purgeWarning', 'purgeExecuted')) return { kind: 'acid', strength: 2 };
   if (has('knock', 'knock-arcane', 'dispel', 'reveal')) return { kind: 'arcane', strength: 2 };
-  if (has('rootAccess', 'rootOverkill', 'rootOpen')) return { kind: 'glow', strength: 2 };
+  if (has('rootAccess', 'rootOverkill', 'rootOpen', 'mech-solved')) return { kind: 'glow', strength: 2 };
   if (has('forced', 'lockout')) return { kind: 'dust', strength: 2 };
   if (events.some((e) => (e.startsWith('alarm') && e !== 'alarmSilent') || e === 'traceStart' || e === 'noise' || e === 'threatHostile'))
     return { kind: 'gust', strength: 2 };

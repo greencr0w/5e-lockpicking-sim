@@ -38,7 +38,11 @@ export type Cue =
   | 'bite'
   | 'whisper'
   | 'thaw'
-  | 'horn';
+  | 'horn'
+  | 'dialClick'
+  | 'keyCut'
+  | 'leverLift'
+  | 'detector';
 
 export const CUES: Cue[] = [
   'pinSet',
@@ -72,6 +76,10 @@ export const CUES: Cue[] = [
   'whisper',
   'thaw',
   'horn',
+  'dialClick',
+  'keyCut',
+  'leverLift',
+  'detector',
 ];
 
 let ctx: AudioContext | null = null;
@@ -361,10 +369,31 @@ export function play(cue: Cue) {
       tone(a, 220, 0, 1.4, 'sawtooth', 0.025, 224, 0.25);
       hiss(a, 0, 1.4, 0.01, 'lowpass', 600, 1, 0.3);
       break;
+    case 'dialClick':
+      // A brass dial turning past a few numbers, and a wheel dropping inside.
+      for (let i = 0; i < 4; i++) metal(a, i * 0.05, 2600 + r() * 300, 0.03, 0.025);
+      thud(a, 0.24, 260, 0.08, 0.06);
+      metal(a, 0.24, 1200, 0.06, 0.04);
+      break;
+    case 'keyCut':
+      // A file rasping a notch into a key blank.
+      for (let i = 0; i < 3; i++) hiss(a, i * 0.13, 0.11, 0.06, 'bandpass', 3200 + r() * 800, 2, 0.01, 2400);
+      break;
+    case 'leverLift':
+      // A lever rising on its spring until it meets its gate.
+      tone(a, 520 + r() * 80, 0, 0.12, 'triangle', 0.03, 760, 0.01);
+      metal(a, 0.1, 1900, 0.05, 0.04);
+      break;
+    case 'detector':
+      // Wrong: a lever overlifts, the detector catches, everything drops back.
+      metal(a, 0, 1400, 0.08, 0.06);
+      for (let i = 0; i < 4; i++) metal(a, 0.12 + i * 0.035, 900 + r() * 400, 0.04, 0.03);
+      thud(a, 0.3, 140, 0.12, 0.12);
+      break;
   }
 }
 
-const PRIORITY: Cue[] = ['bite', 'backlash', 'horn', 'snap', 'trap', 'impact', 'needle', 'acid', 'bell', 'grind', 'bolt', 'growl', 'magic', 'whisper', 'thaw', 'fizzle', 'runeTouch', 'splinter', 'slip', 'pinSet', 'keyring', 'footsteps', 'toll', 'found', 'quill'];
+const PRIORITY: Cue[] = ['bite', 'backlash', 'horn', 'snap', 'trap', 'impact', 'needle', 'acid', 'bell', 'grind', 'bolt', 'growl', 'magic', 'whisper', 'thaw', 'fizzle', 'detector', 'runeTouch', 'dialClick', 'leverLift', 'keyCut', 'splinter', 'slip', 'pinSet', 'keyring', 'footsteps', 'toll', 'found', 'quill'];
 
 /** Plays the most important sound among new log events; a plain log line gets a quill scratch. */
 export function playFor(events: string[], opts: { quill?: boolean } = {}) {
@@ -384,6 +413,11 @@ export function cueFor(event: string): Cue | null {
   if (event === 'puzzle-solved') return 'magic';
   if (event === 'puzzle-hint') return 'runeTouch';
   if (event === 'puzzle-check') return 'pinSet';
+  if (event === 'mech-solved') return 'bolt';
+  if (event === 'mech-wrong') return 'detector';
+  if (event === 'dial-hint') return 'dialClick';
+  if (event === 'wards-hint') return 'keyCut';
+  if (event === 'levers-hint') return 'leverLift';
   if (event === 'gnome-spring') return 'needle';
   if (event === 'pick-broken' || event === 'picks-out' || event === 'cpZero') return 'snap';
   if (event === 'shockgrid' || event === 'deepDiveDamage') return 'trap';
