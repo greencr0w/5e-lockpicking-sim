@@ -1,14 +1,98 @@
-# 5e Lockpicking Sim
+<h1 align="center">5e Lockpicking Sim</h1>
 
-An unofficial lockpicking mini game for **D&D 5e (2014 rules)**. The GM designs a lock as a tree of pins, wards, traps and mechanisms; players pick their way through it with thieves' tools while traps, alarms and patrols add pressure.
+<p align="center"><em>Pins, wards, traps and a patrol on its way. A lockpicking mini game for D&amp;D 5e (2014 rules).</em></p>
+
+<p align="center">
+  <a href="https://github.com/greencr0w/5e-lockpicking-sim/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/greencr0w/5e-lockpicking-sim/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/greencr0w/5e-lockpicking-sim/pkgs/container/5e-lockpicking-sim"><img alt="Docker image" src="https://github.com/greencr0w/5e-lockpicking-sim/actions/workflows/docker-publish.yml/badge.svg"></a>
+  <img alt="Platforms: amd64, arm64" src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-8a6a3a">
+  <img alt="Rules: D&amp;D 5e 2014" src="https://img.shields.io/badge/rules-D%26D%205e%20(2014)-8b2e1f">
+  <a href="LICENSE"><img alt="Licence: CC BY-SA 4.0" src="https://img.shields.io/badge/licence-CC%20BY--SA%204.0-b08d57"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#how-5e-rules-are-used">Rules</a> ·
+  <a href="deploy/README.md">Self-hosting</a>
+</p>
+
+![The GM's lock face: five pins in a brass lock plate, the warded keyway selected, the patrol counting down above and the chronicle on the right](docs/screenshots/lock-face.jpg)
+
+The GM designs a lock as a tree of pins, wards, traps and mechanisms. The players pick their way through it with thieves' tools, at the table or from their own devices, while traps, alarms and a patrol add pressure. When the bolt draws back, they get whatever the GM hid behind it.
 
 > Unofficial fan tool. Not affiliated with or endorsed by Wizards of the Coast. Rules are paraphrased from the 5e SRD 5.1 (CC BY 4.0) plus marked homebrew.
 
-## Status: phase 1 of 4
+## Features
 
-Phase 1 is done: the app is renamed and runs on the `dnd5e-locks` ruleset (lock DCs 5 to 30, thieves' tools checks, SRD trap severity tables scaled by character level, Arcane Lock +10, lock-flavoured log text, and a demo lock). The node types, labels, icons and some panels are still the hacking simulator's and change in phase 2. See [docs/lockpicking-plan.md](docs/lockpicking-plan.md).
+| | |
+| --- | --- |
+| 🔒 **Lock editor** | Build the lock as a map of pins, wards, bolts, traps, puzzles and loot. Drag to link, snap to grid, versions and export. |
+| 🗝️ **Lock face** | Players see a brass lock plate with every pin, spring and the bolt. Pins sink home as they set. |
+| 🎲 **Real 5e checks** | Dexterity with thieves' tools against DC 5 to 30. Dex, proficiency or expertise fill the bonus; Reliable Talent and passive Perception are built in. |
+| ☠️ **Traps and patrols** | SRD trap damage by character level, poison needles, a noise meter, and a patrol that walks from the moment you arrive and can be distracted. |
+| ✨ **Arcane and mechanical puzzles** | Rune sequences, rotating rings, sigils, combination dials, warded keyways and lever tumblers. Answers never reach the players. |
+| 🏆 **Goals and rewards** | Tick any part as a victory goal and attach loot, lore or intel. Players get a victory card when every goal is done. |
+| 🌐 **Online play** | Rooms with a six-letter code; the server enforces who can do what and only ever sends players what they may see. |
+| 🕯️ **Atmosphere** | Candlelight, draughts, dust and Web Audio sounds made in the browser. All of it can be turned down or off. |
 
-This repository started as a copy of [greencr0w/sfhs-public](https://github.com/greencr0w/sfhs-public) (the EG Hacking Sim alpha, stages 1 to 3), which is itself based on Liam Harland's Starfinder Hacking Simulator. The engine in `src/engine` is kept close to that repo so fixes can be ported; its tests still run against the Esper Genesis ruleset, kept as a test fixture in `test/fixtures/`. Build and deploy instructions are in [docs/HACKING-SIM-README.md](docs/HACKING-SIM-README.md).
+## Screenshots
+
+**The map (GM).** The whole lock at a glance: parts the players have felt glow, dim ones are still hidden. The chronicle on the right records every click, slip and footstep.
+
+![The GM's map of the Moneylender's Strongroom demo lock, part-way through, with the warded keyway selected](docs/screenshots/map.jpg)
+
+| Player window | Arcane puzzle |
+| --- | --- |
+| ![The player window: the lock face with the tension wrench and pick in the keyhole and only the parts the players have found](docs/screenshots/player.jpg) | ![An Arcane Lock with a rune-sequence puzzle: the clue and a ring of runes around the keyhole](docs/screenshots/arcane-puzzle.jpg) |
+| **Victory** | **Lock editor** |
+| ![The victory card: every goal done, with the lore, the loot and what was behind the lock](docs/screenshots/victory.jpg) | ![The lock editor with the demo lock and the lock settings panel](docs/screenshots/editor.jpg) |
+
+## Quick start
+
+### Docker
+
+A ready-built image is published to the GitHub Container Registry for `amd64` and `arm64` on every change to `main`:
+
+```sh
+docker run -d --name lockpick -p 8081:8080 -v lockpick-data:/data \
+  -e COOKIE_SECURE=false ghcr.io/greencr0w/5e-lockpicking-sim
+```
+
+Open http://localhost:8081 and press **Demo lock** for a ready-made strongroom to try. Choose **Sign in** to set up online play: the first account becomes the admin. (`COOKIE_SECURE=false` is only for plain http; leave it out behind an https proxy.)
+
+### Komodo or docker compose
+
+Paste [`deploy/komodo-stack.yml`](deploy/komodo-stack.yml) into a Komodo Stack (mode "UI Defined", Save, then Deploy), or run it with `docker compose up -d`:
+
+```yaml
+services:
+  lockpick:
+    image: ghcr.io/greencr0w/5e-lockpicking-sim:latest
+    container_name: lockpick
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      COOKIE_SECURE: "false"   # plain http only; remove behind https
+    volumes:
+      - lockpick-data:/data
+
+volumes:
+  lockpick-data:
+```
+
+It runs happily beside [Genesis Terminal](https://github.com/greencr0w/sfhs-public) on the same server. [deploy/README.md](deploy/README.md) covers SWAG on a subdomain, image tags, backups and building from source.
+
+### From source
+
+Needs Node.js 22.5 or newer.
+
+```sh
+npm install && npm run build && npm start    # http://localhost:8080, data in ./data
+npm test                                     # rules, server and cheat tests
+```
 
 ## How 5e rules are used
 
@@ -21,7 +105,7 @@ This repository started as a copy of [greencr0w/sfhs-public](https://github.com/
 | Masterwork | 25 | Dwarven vault |
 | Legendary | 30 | Artefact reliquary |
 
-- Picking a pin: Dexterity check with thieves' tools. Wards and spool pins add +2. An active Arcane Lock adds +10 to everything else until it is suppressed.
+- Picking a pin: Dexterity check with thieves' tools. Wards and spool pins add +2. An active Arcane Lock adds +10 to picking and forcing the rest of the lock until it is suppressed.
 - Raking (homebrew, can be turned off): beat any pin by 10 and the whole lock opens.
 - Damage traps: Crude and Simple locks get Setback traps (save DC 11), Average and Good get Dangerous (DC 13), Masterwork and Legendary get Deadly (DC 17). Damage in d10 follows the SRD table for the character level set in the lock's settings.
 - Poison needle: 1 piercing + 2d10 poison, DC 15 Constitution save or poisoned for 1 hour.
@@ -45,10 +129,12 @@ This repository started as a copy of [greencr0w/sfhs-public](https://github.com/
 
 Every sound is made in the browser with Web Audio, so there are no sound files to license: pins clicking home, the pick slipping, the bolt drawing back, a pick snapping, blades and needles, the alarm bell, the patrol's footsteps, acid hissing, Knock's shimmer and a quill scratching each line into the chronicle. Between actions the room breathes: draughts make the candle gutter, dust sifts from the beams, water drips and a bell tolls far off. **Effects** in the top bar holds Candlelight, the atmosphere level (off, subtle, intense), Reduce motion, volume and buttons to try each effect. Effects are short and dim, with no bright flashes; Reduce motion turns them all off, and the player window never plays ambient sounds so a second screen doesn't double them.
 
-## Running it
+## Status
 
-Docker image: `ghcr.io/greencr0w/5e-lockpicking-sim`. A ready-to-paste compose file for a test server (Komodo or plain `docker compose`) and the SWAG setup are in [deploy/README.md](deploy/README.md).
+Beta. All four phases of the [lockpicking plan](docs/lockpicking-plan.md) are built: the `dnd5e-locks` ruleset, lock parts and icons, the lock face view, and pick breakage (a GM setting, off by default).
+
+This repository started as a copy of [greencr0w/sfhs-public](https://github.com/greencr0w/sfhs-public) (Genesis Terminal), which is itself based on Liam Harland's Starfinder Hacking Simulator. The engine in `src/engine` is kept close to that repo so fixes can be ported; its tests still run against the Esper Genesis ruleset, kept as a test fixture in `test/fixtures/`. More build notes are in [docs/HACKING-SIM-README.md](docs/HACKING-SIM-README.md).
 
 ## Licence
 
-CC BY-SA 4.0, inherited from the projects above. See [LICENSE](LICENSE).
+CC BY-SA 4.0, inherited from the projects above. See [LICENSE](LICENSE). Icons from [game-icons.net](https://game-icons.net) (CC BY 3.0); artists listed in [src/app/icons/CREDITS.txt](src/app/icons/CREDITS.txt).
