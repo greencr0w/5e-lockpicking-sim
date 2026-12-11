@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Background, BackgroundVariant, Controls, Handle, Position, ReactFlow, ReactFlowProvider } from '@xyflow/react';
-import type { Connection, Edge, Node, NodeChangeset, NodeProps } from '@xyflow/react';
+import { Background, BackgroundVariant, Controls, getSmoothStepPath, Handle, Position, ReactFlow, ReactFlowProvider } from '@xyflow/react';
+import type { Connection, Edge, EdgeProps, Node, NodeChangeset, NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import type { NodeType, Position as XY } from '../../engine';
 import { Icon, NODE_ICON } from '../icons';
@@ -75,6 +75,34 @@ function NetNodeView({ data, selected }: NodeProps<FlowNode>) {
 
 const nodeTypes = { net: NetNodeView };
 
+/**
+ * Links drawn as ironwork: an open link is a forged bar with rivet heads at each end,
+ * a locked one is a hanging chain (oval links, with the edge-on links between them).
+ */
+function IronEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<Edge<{ open: boolean }>>) {
+  const [path] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 0 });
+  if (data?.open) {
+    return (
+      <g className="iron-bar" pointerEvents="none">
+        <path d={path} className="iron-bar__shadow" fill="none" />
+        <path d={path} className="iron-bar__body" fill="none" />
+        <path d={path} className="iron-bar__shine" fill="none" transform="translate(-1 -1)" />
+        <circle cx={sourceX} cy={sourceY} r={4.5} className="iron-rivet" />
+        <circle cx={targetX} cy={targetY} r={4.5} className="iron-rivet" />
+      </g>
+    );
+  }
+  return (
+    <g className="iron-chain" pointerEvents="none">
+      <path d={path} className="iron-chain__links" fill="none" />
+      <path d={path} className="iron-chain__holes" fill="none" />
+      <path d={path} className="iron-chain__edge" fill="none" />
+    </g>
+  );
+}
+
+const edgeTypes = { iron: IronEdge };
+
 export interface NetworkMapProps {
   items: MapItem[];
   selectedId: string | null;
@@ -113,7 +141,8 @@ function MapInner({ items, selectedId, onSelect, editable = false, onMove, onLin
         id: `${i.parentId}->${i.id}`,
         source: i.parentId!,
         target: i.id,
-        type: 'step',
+        type: 'iron',
+        data: { open: i.open },
         className: i.open ? 'edge-open' : 'edge-locked',
         selectable: false,
         deletable: false,
@@ -125,6 +154,7 @@ function MapInner({ items, selectedId, onSelect, editable = false, onMove, onLin
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       onNodesChange={(changes: NodeChangeset<FlowNode>) => setNodes((ns) => changes.applyTo(ns))}
       onNodeClick={(_, n) => onSelect(n.id)}
       onPaneClick={() => onSelect(null)}

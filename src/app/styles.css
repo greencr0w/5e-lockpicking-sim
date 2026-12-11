@@ -343,3 +343,15 @@ details.panel[open] summary::before { transform: rotate(45deg); }
 .list li { border-bottom: 1px solid var(--iron); }
 .list--cards li { border: 2px solid var(--iron); }
 h1.glow::after { content: ''; display: block; height: 6px; margin-top: 0.3rem; border-top: 3px double var(--iron-hi); width: 6rem; }
+
+/* Ironwork links (see IronEdge in NetworkMap.tsx) */
+.iron-bar__shadow { stroke: #000; stroke-width: 9; stroke-linecap: square; opacity: 0.85; }
+.iron-bar__body { stroke: #6e5538; stroke-width: 5; stroke-linecap: square; }
+.iron-bar__shine { stroke: #b08a5a; stroke-width: 1.2; stroke-linecap: square; opacity: 0.55; }
+.iron-rivet { fill: #8a6d48; stroke: #120d09; stroke-width: 2; }
+.iron-chain__links { stroke: #3d3126; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 9 9; filter: drop-shadow(0 2px 1px #000); }
+.iron-chain__holes { stroke: #0b0907; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 3 15; stroke-dashoffset: -3; }
+.iron-chain__edge { stroke: #574634; stroke-width: 2.5; stroke-linecap: butt; stroke-dasharray: 9 9; stroke-dashoffset: 9; }
+/* Dim hidden or ruined parts without letting the chains show through the plate */
+.net-node.is-hidden, .net-node.tone-dead { opacity: 1; }
+.net-node.is-hidden > *, .net-node.tone-dead > * { opacity: 0.45; }
