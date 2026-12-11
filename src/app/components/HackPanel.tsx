@@ -25,6 +25,7 @@ export function CheckForm({
   actor,
   modifiers,
   feedback,
+  preset,
   submitLabel,
   children,
 }: {
@@ -38,6 +39,8 @@ export function CheckForm({
   modifiers?: SituationModifier[];
   /** The acting hacker has Feedback (disadvantage on Computers checks). */
   feedback?: boolean;
+  /** Modifier ids that always apply here (a rusted or oiled lock), ticked to start with. */
+  preset?: string[];
   submitLabel?: string;
   children?: React.ReactNode;
 }) {
@@ -61,7 +64,10 @@ export function CheckForm({
     }
   };
   const [typed, setTyped] = useState('');
-  const [ticked, setTicked] = useState<string[]>(feedback && modifiers?.some((m) => m.id === 'feedback') ? ['feedback'] : []);
+  const [ticked, setTicked] = useState<string[]>(() => [
+    ...(feedback && modifiers?.some((m) => m.id === 'feedback') ? ['feedback'] : []),
+    ...(preset ?? []).filter((id) => modifiers?.some((m) => m.id === id)),
+  ]);
   const [last, setLast] = useState<string | null>(null);
   const secret = useContext(SecretRolls);
 

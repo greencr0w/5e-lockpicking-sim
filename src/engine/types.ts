@@ -112,9 +112,32 @@ export interface NetNode {
   requires?: string[];
   /** Optional: magical. A Detect Magic action finds it even when concealed. Security nodes always count. */
   magical?: boolean;
+  /** Lock games: a puzzle that bars this part as well as (or instead of) the check. */
+  puzzle?: Puzzle;
   position: Position;
   /** Exactly one parent. Only the entry node has none. */
   parentId: string | null;
+}
+
+export type PuzzleKind = 'runes' | 'rings' | 'riddle' | 'sigil' | 'elements';
+/**
+ * and: the check and the puzzle are both needed.
+ * or: either one opens it.
+ * hints: only the puzzle opens it; each successful check reveals part of the answer.
+ */
+export type PuzzleMode = 'and' | 'or' | 'hints';
+
+export interface Puzzle {
+  kind: PuzzleKind;
+  mode: PuzzleMode;
+  /** What players are told: the riddle, an inscription, a clue. */
+  clue: string;
+  /** runes: rune numbers 0-11 in order; rings: each ring's symbol 0-7; sigil: grid points 0-8 in drawing order. */
+  sequence?: number[];
+  /** riddle: the answer (case, spaces and "the/a/an" are ignored). */
+  answer?: string;
+  /** elements: the element each socket takes, in order. */
+  sockets?: string[];
 }
 
 export interface RulesetRef {
@@ -136,6 +159,8 @@ export interface Encounter {
   failureThreshold: number;
   /** Whether players can see the DC of discovered nodes. */
   showDcsToPlayers: boolean;
+  /** Lock games: what lies behind the lock, shown to players once the bolt is drawn. */
+  loot?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -171,6 +196,14 @@ export interface NodeState {
   decoy?: string;
   /** Threat deleted. */
   destroyed?: boolean;
+  /** Lock games: puzzle solved. */
+  puzzleSolved?: boolean;
+  /** Lock games: the check part of an "and" puzzle has been made. */
+  checkPassed?: boolean;
+  /** Lock games: hints earned toward the puzzle. */
+  hints?: number;
+  /** Lock games: wrong answers given. */
+  puzzleTries?: number;
 }
 
 export type ConnectionType = 'basic' | 'shallow' | 'deep';
@@ -210,7 +243,11 @@ export interface HackerState {
   reliableTalent?: boolean;
   /** Lock games: passive Wisdom (Perception). Hidden traps at or below it are spotted without a search. */
   passivePerception?: number;
+  /** Lock games: the picks this lockpicker carries. Missing means standard thieves' tools. */
+  tools?: ToolQuality;
 }
+
+export type ToolQuality = 'standard' | 'masterwork' | 'dwarven' | 'bent' | 'improvised';
 
 export interface ThreatState {
   hostile: boolean;
@@ -260,4 +297,14 @@ export interface Session {
   connection: ConnectionType;
   log: LogEntry[];
   nextLogId: number;
+  /** Lock games: how much noise the party has made. */
+  noise?: number;
+  /** Lock games: the watch has already been called by noise. */
+  noiseAlerted?: boolean;
+  /** Lock games: a frozen or flooded lock has been thawed or drained. */
+  treated?: boolean;
+  /** Lock games: a mimic lock has shown itself. */
+  mimicAwake?: boolean;
+  /** Lock games: a gnomish spring has already jabbed. */
+  springSprung?: boolean;
 }

@@ -124,7 +124,7 @@ export function canonicalHour(h: number): string {
   if (h < 9) return 'Prime';
   if (h < 12) return 'Terce';
   if (h < 15) return 'Sext';
-  if (h < 18) return 'None';
+  if (h < 18) return 'Nones';
   if (h < 21) return 'Vespers';
   return 'Compline';
 }

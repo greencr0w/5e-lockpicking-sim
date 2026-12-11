@@ -54,7 +54,11 @@ export function ambientPick(level: Exclude<AtmosphereLevel, 'off'>, rnd = Math.r
 /** The strongest effect a batch of new log events deserves, if any. */
 export function fxFor(events: string[]): { kind: FxKind; strength: FxStrength } | null {
   const has = (...names: string[]) => events.some((e) => names.includes(e));
-  if (has('shockgrid', 'threatHit', 'deepDiveDamage', 'feedback')) return { kind: 'jolt', strength: 3 };
+  if (has('shockgrid', 'threatHit', 'deepDiveDamage', 'feedback', 'mimic-bite', 'backlash')) return { kind: 'jolt', strength: 3 };
+  if (has('watch-alerted')) return { kind: 'gust', strength: 3 };
+  if (has('puzzle-solved')) return { kind: 'arcane', strength: 2 };
+  if (has('whisper')) return { kind: 'gust', strength: 2 };
+  if (has('gnome-spring', 'puzzle-wrong')) return { kind: 'jolt', strength: 1 };
   if (has('pick-broken', 'picks-out', 'cpZero')) return { kind: 'jolt', strength: 2 };
   if (has('purgeWarning', 'purgeExecuted')) return { kind: 'acid', strength: 2 };
   if (has('knock', 'knock-arcane', 'dispel', 'reveal')) return { kind: 'arcane', strength: 2 };

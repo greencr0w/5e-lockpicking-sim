@@ -17,7 +17,16 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     ['inspect', 'reveal', 'latch', 320, 320, { name: 'Scratched Keyplate', tier: 1 }],
     ['ward', 'firewall', 'entry', 680, 160, { name: 'Warded Keyway', tier: 1 }],
     ['jam', 'lockout', 'entry', 1180, 160, { name: 'Jamming Plate', tier: 1 }],
-    ['arcane', 'security', 'ward', 480, 320, { name: 'Arcane Lock', tier: 2 }],
+    ['arcane', 'security', 'ward', 480, 320, {
+        name: 'Arcane Lock',
+        tier: 2,
+        puzzle: {
+          kind: 'runes',
+          mode: 'and',
+          clue: 'Four runes ring the keyhole. Scratched beneath in a clerk\'s hand: "Gift, then the Gate, then Hail, and Ur last."',
+          sequence: [4, 11, 6, 1],
+        },
+      }],
     ['pin1', 'directory', 'ward', 660, 320, { name: 'First Pin', tier: 1 }],
     ['pin2', 'directory', 'ward', 900, 320, { name: 'Second Pin', tier: 2 }],
     ['pin3', 'directory', 'ward', 1240, 320, { name: 'Third Pin', tier: 3 }],
@@ -50,5 +59,5 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
     enc = r.encounter;
     ids[key] = r.node.id;
   }
-  return enc;
+  return { ...enc, loot: 'Three iron-bound chests: 640 gp in mixed coin, a ledger of debts owed by half the city council, and a signet ring of House Vahn.' };
 }

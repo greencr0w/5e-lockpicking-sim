@@ -2,22 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AMBIENT_GAP, ambientPick, durationOf, fxBus } from '../fx';
 import type { AtmosphereLevel, FxKind, FxRequest, FxStrength } from '../fx';
 import { play } from '../sound';
-
-/** Twelve made-up runes, drawn as strokes in a 6 x 10 box (no font needed). */
-const RUNES = [
-  'M1 0V10M1 2L5 0M1 5L5 3',
-  'M1 10V0L5 4V10',
-  'M1 0V10M1 3L5 5L1 7',
-  'M3 0V10M3 3L0 0M3 3L6 0',
-  'M0 0L6 10M6 0L0 10',
-  'M3 0V10M0 4L3 2L6 4',
-  'M1 0V10M5 0V10M1 5L5 3',
-  'M3 0L6 5L3 10L0 5Z',
-  'M1 0V10M1 0L5 3L1 6L5 10',
-  'M3 0V10M0 3H6M0 7H6',
-  'M0 10L3 0L6 10M1 6H5',
-  'M1 0V10M1 5H5V10',
-];
+import { RUNES } from '../runes';
 
 interface Active {
   key: number;

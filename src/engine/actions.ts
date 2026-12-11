@@ -24,6 +24,8 @@ export type Action =
   | { type: 'force'; nodeId: string; check: CheckInput }
   | { type: 'knock'; nodeId: string }
   | { type: 'dispel'; nodeId: string }
+  | { type: 'solvePuzzle'; nodeId: string; answer: unknown }
+  | { type: 'treatLock' }
   | { type: 'lockoutBypass'; check: CheckInput }
   | { type: 'traceFight'; check: CheckInput }
   | { type: 'disconnect' }
@@ -37,6 +39,7 @@ export type Action =
   | { type: 'gmArm'; nodeId: string; armed: boolean }
   | { type: 'gmThreat'; nodeId: string; patch: Partial<ThreatState> }
   | { type: 'gmClearLockout' }
+  | { type: 'gmQuiet' }
   | { type: 'pause'; which: 'trace' | 'purge'; paused: boolean }
   | { type: 'gmStopTrace' }
   | { type: 'gmExecutePurge' }
@@ -45,7 +48,7 @@ export type Action =
   | { type: 'gmSetRoot'; root: boolean }
   | { type: 'gmConnection'; connection: ConnectionType }
   | { type: 'gmAddHacker'; name: string; intMod?: number; proficiency?: number }
-  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception'>> }
+  | { type: 'gmUpdateHacker'; hackerId: string; patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>> }
   | { type: 'gmRemoveHacker'; hackerId: string }
   | { type: 'gmReconnect'; hackerId: string }
   | { type: 'gmNote'; text: string; gmOnly?: boolean }
@@ -65,6 +68,8 @@ export const HACKER_ACTIONS = new Set<Action['type']>([
   'force',
   'knock',
   'dispel',
+  'solvePuzzle',
+  'treatLock',
   'lockoutBypass',
   'traceFight',
   'disconnect',
@@ -120,11 +125,19 @@ function applyOne(enc: Encounter, session: Session, rs: Ruleset, action: Action,
   const c = (check: CheckInput) => prepareCheck(rs, check, ctx);
   switch (action.type) {
     case 'hack': {
-      const ck = S.applyReliableTalent(session, rs, c(action.check));
+      S.assertTreated(enc, session, rs, action.nodeId);
+      const ck = S.applyTools(enc, session, action.nodeId, S.applyReliableTalent(session, rs, c(action.check)));
       S.assertHasPicks(enc, session, rs, action.nodeId, ck.actor);
+      const gated = S.puzzleHack(enc, session, rs, action.nodeId, ck);
+      if (gated) return S.spendTime(enc, gated.session, rs, o);
       const out = S.attemptHack(enc, session, rs, action.nodeId, ck, o);
-      return S.spendTime(enc, S.afterPick(enc, out.session, rs, action.nodeId, out.result, ck.actor), rs, o);
+      const picked = S.afterPick(enc, out.session, rs, action.nodeId, out.result, ck.actor);
+      return S.spendTime(enc, S.afterFailedPick(enc, picked, rs, action.nodeId, out.result, ck.actor, o), rs, o);
     }
+    case 'solvePuzzle':
+      return S.spendTime(enc, S.solvePuzzle(enc, session, rs, String(action.nodeId), action.answer, actor, o), rs, o);
+    case 'treatLock':
+      return S.treatLock(enc, session, rs, o);
     case 'searchTraps':
       return S.spendTime(enc, S.searchTraps(enc, session, rs, action.nodeId, S.applyReliableTalent(session, rs, c(action.check))).session, rs, o);
     case 'force':
@@ -174,6 +187,8 @@ function applyOne(enc: Encounter, session: Session, rs: Ruleset, action: Action,
       return S.gmSetThreat(enc, session, rs, action.nodeId, action.patch ?? {});
     case 'gmClearLockout':
       return S.gmClearLockout(session, rs);
+    case 'gmQuiet':
+      return S.gmQuiet(session);
     case 'pause':
       return S.setPaused(session, action.which === 'purge' ? 'purge' : 'trace', !!action.paused, o.now);
     case 'gmStopTrace':

@@ -1,4 +1,5 @@
 import { ENCOUNTER_FORMAT_VERSION, validateGraph } from './encounter';
+import { readPuzzle } from './puzzle';
 import { NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
 import type { Encounter, NetNode, NodeType, TrapTrigger } from './types';
 
@@ -93,6 +94,7 @@ function readNode(raw: unknown, i: number): NetNode {
     membersOnly: bool(raw.membersOnly, `${at} membersOnly`, false),
     ...(Array.isArray(raw.requires) ? { requires: raw.requires.map((g, j) => str(g, `${at} requires ${j + 1}`)) } : {}),
     ...(raw.magical === true ? { magical: true } : {}),
+    ...(readPuzzle(raw.puzzle) ? { puzzle: readPuzzle(raw.puzzle) } : {}),
     position: { x: num(pos.x ?? 0, `${at} x`), y: num(pos.y ?? 0, `${at} y`) },
     parentId: raw.parentId == null ? null : str(raw.parentId, `${at} parentId`),
   };
@@ -131,6 +133,7 @@ export function readEncounter(raw: unknown): Encounter {
     settings,
     failureThreshold: num(m.failureThreshold ?? 3, 'Failure threshold'),
     showDcsToPlayers: bool(m.showDcsToPlayers, 'showDcsToPlayers', false),
+    ...(typeof m.loot === 'string' && m.loot ? { loot: m.loot.slice(0, 4000) } : {}),
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : now,
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : now,
   };

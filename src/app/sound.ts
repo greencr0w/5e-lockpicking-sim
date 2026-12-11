@@ -30,7 +30,15 @@ export type Cue =
   | 'drip'
   | 'wind'
   | 'creak'
-  | 'distantBell';
+  | 'distantBell'
+  | 'runeTouch'
+  | 'ringTurn'
+  | 'fizzle'
+  | 'backlash'
+  | 'bite'
+  | 'whisper'
+  | 'thaw'
+  | 'horn';
 
 export const CUES: Cue[] = [
   'pinSet',
@@ -56,6 +64,14 @@ export const CUES: Cue[] = [
   'wind',
   'creak',
   'distantBell',
+  'runeTouch',
+  'ringTurn',
+  'fizzle',
+  'backlash',
+  'bite',
+  'whisper',
+  'thaw',
+  'horn',
 ];
 
 let ctx: AudioContext | null = null;
@@ -302,10 +318,53 @@ export function play(cue: Cue) {
     case 'distantBell':
       bellStrike(a, 0, 150 + r() * 40, 0.025, 2.4);
       break;
+    case 'runeTouch':
+      // A rune wakes: a soft glassy chime.
+      tone(a, 880 + r() * 220, 0, 0.6, 'sine', 0.05, undefined, 0.005);
+      tone(a, 1760 + r() * 300, 0, 0.35, 'sine', 0.02, undefined, 0.005);
+      break;
+    case 'ringTurn':
+      // A bronze ring clicks round one notch: stone grit and a detent.
+      hiss(a, 0, 0.09, 0.05, 'bandpass', 700, 3, 0.01, 400);
+      metal(a, 0.08, 700, 0.08, 0.04);
+      break;
+    case 'fizzle':
+      // Wrong answer: the glow sputters out.
+      tone(a, 660, 0, 0.5, 'triangle', 0.05, 220, 0.01);
+      hiss(a, 0, 0.4, 0.04, 'highpass', 4000, 0.7, 0.01);
+      break;
+    case 'backlash':
+      // The sigil lashes back: a crack of force.
+      hiss(a, 0, 0.05, 0.25, 'bandpass', 1500, 0.8, 0.001);
+      tone(a, 220, 0, 0.5, 'sawtooth', 0.08, 55, 0.002);
+      thud(a, 0.02, 60, 0.25, 0.35);
+      break;
+    case 'bite':
+      // A mimic's jaws: a wet snap and a growl.
+      hiss(a, 0, 0.04, 0.25, 'bandpass', 2200, 1, 0.001);
+      thud(a, 0.02, 120, 0.25, 0.15);
+      tone(a, 70, 0.1, 0.6, 'sawtooth', 0.06, 50, 0.05);
+      hiss(a, 0.1, 0.6, 0.05, 'lowpass', 500, 1, 0.05);
+      break;
+    case 'whisper':
+      // Breath shaped like words, from inside the lock.
+      for (let i = 0; i < 5; i++) hiss(a, i * 0.22 + r() * 0.08, 0.25, 0.05, 'bandpass', 1800 + r() * 2200, 6, 0.08, 1200 + r() * 1500);
+      break;
+    case 'thaw':
+      // Ice cracking and melting.
+      for (let i = 0; i < 4; i++) metal(a, i * 0.12 + r() * 0.05, 3000 + r() * 1500, 0.05, 0.03);
+      hiss(a, 0.2, 1, 0.04, 'highpass', 5000, 0.7, 0.2);
+      break;
+    case 'horn':
+      // The watch is roused: a distant horn.
+      tone(a, 147, 0, 1.4, 'sawtooth', 0.04, 150, 0.25);
+      tone(a, 220, 0, 1.4, 'sawtooth', 0.025, 224, 0.25);
+      hiss(a, 0, 1.4, 0.01, 'lowpass', 600, 1, 0.3);
+      break;
   }
 }
 
-const PRIORITY: Cue[] = ['snap', 'trap', 'impact', 'needle', 'acid', 'bell', 'grind', 'bolt', 'growl', 'magic', 'splinter', 'slip', 'pinSet', 'keyring', 'footsteps', 'toll', 'found', 'quill'];
+const PRIORITY: Cue[] = ['bite', 'backlash', 'horn', 'snap', 'trap', 'impact', 'needle', 'acid', 'bell', 'grind', 'bolt', 'growl', 'magic', 'whisper', 'thaw', 'fizzle', 'runeTouch', 'splinter', 'slip', 'pinSet', 'keyring', 'footsteps', 'toll', 'found', 'quill'];
 
 /** Plays the most important sound among new log events; a plain log line gets a quill scratch. */
 export function playFor(events: string[], opts: { quill?: boolean } = {}) {
@@ -316,6 +375,16 @@ export function playFor(events: string[], opts: { quill?: boolean } = {}) {
 
 /** Which sound a log event makes, if any. */
 export function cueFor(event: string): Cue | null {
+  if (event === 'mimic-wakes' || event === 'mimic-bite') return 'bite';
+  if (event === 'backlash') return 'backlash';
+  if (event === 'watch-alerted') return 'horn';
+  if (event === 'whisper') return 'whisper';
+  if (event === 'lock-treated') return 'thaw';
+  if (event === 'puzzle-wrong') return 'fizzle';
+  if (event === 'puzzle-solved') return 'magic';
+  if (event === 'puzzle-hint') return 'runeTouch';
+  if (event === 'puzzle-check') return 'pinSet';
+  if (event === 'gnome-spring') return 'needle';
   if (event === 'pick-broken' || event === 'picks-out' || event === 'cpZero') return 'snap';
   if (event === 'shockgrid' || event === 'deepDiveDamage') return 'trap';
   if (event === 'feedback' || event === 'feedbackStill') return 'needle';

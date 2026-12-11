@@ -4,6 +4,7 @@ import type { Rng } from './dice';
 import { getSetting, phrase } from './ruleset';
 import type { CheckResult, PhraseKey, Ruleset } from './ruleset';
 import { NODE_CATEGORY, isCountermeasure } from './types';
+import { checkAnswer, maxHints } from './puzzle';
 import type {
   CheckInput,
   ConnectionType,
@@ -233,6 +234,7 @@ export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date())
   }
   pushLog(session, 'info', 'session-start', ruleset.messages.sessionStart(enc));
   discoverFromAllOpen(enc, session);
+  openingNotes(enc, session, ruleset);
   return session;
 }
 
@@ -247,7 +249,8 @@ export type AttemptBlock =
   | 'locked-out'
   | 'disconnected'
   | 'threat'
-  | 'destroyed';
+  | 'destroyed'
+  | 'puzzle';
 
 /** Why a node can't be hacked right now, or null if it can. */
 export function attemptBlock(enc: Encounter, session: Session, nodeId: string, actor?: string): AttemptBlock | null {
@@ -260,6 +263,7 @@ export function attemptBlock(enc: Encounter, session: Session, nodeId: string, a
   if (node.type === 'threat') return 'threat';
   if (!pathOpen(enc, session, nodeId)) return 'parent-locked';
   if ((node.requires ?? []).some((r) => !isOpen(session, r))) return 'requires-open';
+  if (puzzleWaiting(node, ns)) return 'puzzle';
   if (session.lockout) return 'locked-out';
   const h = hackerFor(session, actor);
   if (h && h.status !== 'connected') return 'disconnected';
@@ -983,7 +987,7 @@ export function gmUpdateHacker(
   session: Session,
   rs: Ruleset,
   id: string,
-  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception'>>,
+  patch: Partial<Pick<HackerState, 'name' | 'intMod' | 'proficiency' | 'cp' | 'feedback' | 'reliableTalent' | 'passivePerception' | 'tools'>>,
 ): Session {
   const s = clone(session);
   const h = s.hackers[id];
@@ -1097,9 +1101,10 @@ export function forceOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId:
   if (!node) throw new Error(`No node ${nodeId}`);
   if (isCountermeasure(node.type) || node.type === 'threat') throw new Error('Traps and guardians cannot be forced');
   const block = attemptBlock(enc, session, nodeId, check.actor);
-  if (block && block !== 'requires-open') throw new Error(`Cannot force ${node.name}: ${block}`);
+  if (block && block !== 'requires-open' && block !== 'puzzle') throw new Error(`Cannot force ${node.name}: ${block}`);
+  if (node.puzzle && node.puzzle.mode !== 'or' && !nodeState(session, nodeId).puzzleSolved) throw new Error(`Magic holds ${node.name}. Brute force will not open it.`);
   const s = clone(session);
-  const result = rs.resolveCheck(check, checkDc(enc, s, rs, node, check));
+  const result = rs.resolveCheck(check, checkDc(enc, s, rs, node, check, forceDcAdjust(rs, enc)));
   if (result.success) {
     pushLog(s, 'success', 'forced', `CRACK: ${node.name} gives way to brute force. ${result.total} vs DC ${result.dc}.`, { nodeId });
     s.log.at(-1)!.publicText = `CRACK: ${node.name} gives way to brute force.`;
@@ -1111,6 +1116,7 @@ export function forceOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId:
   }
   pushLog(s, 'warning', 'noise', 'The noise carries through the halls.', { nodeId });
   makeNoise(enc, s, rs, check.actor, opts);
+  addNoise(enc, s, rs, 4, check.actor, opts);
   return { session: s, result };
 }
 
@@ -1134,6 +1140,7 @@ export function castKnock(enc: Encounter, session: Session, rs: Ruleset, nodeId:
     logDiscovered(s, rs, onUnlock(enc, s, rs, node));
   }
   makeNoise(enc, s, rs, actor, opts);
+  addNoise(enc, s, rs, 6, actor, opts);
   return s;
 }
 
@@ -1186,11 +1193,14 @@ export function assertHasPicks(enc: Encounter, session: Session, rs: Ruleset, no
 /** After a pick attempt: failing by 5 or more snaps a pick, when pick breakage is on. */
 export function afterPick(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, result: CheckResult, actor?: string): Session {
   const node = getNode(enc, nodeId);
-  if (!node || !usesPicks(node) || !pickBreakageOn(rs, enc) || result.margin > -5) return session;
+  const tools = hackerFor(session, actor)?.tools ?? 'standard';
+  const snapAt = tools === 'bent' ? -3 : -5;
+  if (!node || !usesPicks(node) || !pickBreakageOn(rs, enc) || result.margin > snapAt || tools === 'dwarven') return session;
   const s = clone(session);
   const h = hackerFor(s, actor);
   if (!h) return s;
   h.cp = Math.max(0, h.cp - 1);
+  addNoise(enc, s, rs, 1, actor, {});
   pushLog(s, 'failure', 'pick-broken', `SNAP: ${h.name}'s pick breaks in ${node.name}. ${h.cp} left.`, { nodeId });
   if (h.cp === 0) pushLog(s, 'warning', 'picks-out', `${h.name} has no picks left. Force it, find a key, or borrow some tools.`, { nodeId });
   return s;
@@ -1223,4 +1233,279 @@ export function passiveSpot(enc: Encounter, session: Session, rs: Ruleset): Sess
   for (const t of spotted) st(s, t).discovered = true;
   pushLog(s, 'warning', 'passive-spot', `A sharp eye catches it: ${spotted.map((t) => t.name).join(', ')}.`);
   return s;
+}
+
+// ---------------------------------------------------------------- lock character (5e Lockpicking Sim)
+// Puzzles, makers, condition, noise, tools and curses. Every setting is optional,
+// so a ruleset without them (the Esper Genesis fixture) behaves exactly as before.
+
+function lockSetting<T extends number | boolean | string>(rs: Ruleset, enc: Encounter, key: string, fallback: T): T {
+  return rs.settings.some((d) => d.key === key) ? setting<T>(rs, enc, key) : fallback;
+}
+
+export function lockMaker(rs: Ruleset, enc: Encounter): string {
+  return lockSetting<string>(rs, enc, 'maker', 'none');
+}
+
+export function lockCondition(rs: Ruleset, enc: Encounter): string {
+  return lockSetting<string>(rs, enc, 'condition', 'sound');
+}
+
+export function lockCurse(rs: Ruleset, enc: Encounter): string {
+  return lockSetting<string>(rs, enc, 'curse', 'none');
+}
+
+export function noiseLimit(rs: Ruleset, enc: Encounter): number {
+  return Math.max(0, Math.floor(lockSetting<number>(rs, enc, 'noiseLimit', 0)));
+}
+
+/** Frozen or flooded locks must be thawed or drained before picking. */
+export function needsTreatment(rs: Ruleset, enc: Encounter, session: Session): 'frozen' | 'flooded' | null {
+  const c = lockCondition(rs, enc);
+  return (c === 'frozen' || c === 'flooded') && !session.treated ? c : null;
+}
+
+/** A puzzle that is still barring the part: the check is done (or can only give hints and has given them all). */
+function puzzleWaiting(node: NetNode, ns: NodeState): boolean {
+  const p = node.puzzle;
+  if (!p || ns.puzzleSolved || p.mode === 'or') return false;
+  if (p.mode === 'and') return !!ns.checkPassed;
+  return (ns.hints ?? 0) >= maxHints(p);
+}
+
+/** Extra DC when forcing: dwarven iron is tougher, rust makes it easier. */
+function forceDcAdjust(rs: Ruleset, enc: Encounter): number {
+  return (lockMaker(rs, enc) === 'dwarven' ? 5 : 0) + (lockCondition(rs, enc) === 'rusted' ? -5 : 0);
+}
+
+/** Adds noise; at the limit the watch is called once (every alarm rings, every patrol sets out). */
+export function addNoise(enc: Encounter, s: Session, rs: Ruleset, amount: number, actor: string | undefined, opts: Opts) {
+  const limit = noiseLimit(rs, enc);
+  if (limit <= 0 || amount <= 0) return;
+  s.noise = (s.noise ?? 0) + amount;
+  if (!s.noiseAlerted && s.noise >= limit) {
+    s.noiseAlerted = true;
+    pushLog(s, 'warning', 'watch-alerted', 'Too much noise. Somewhere above, the watch stirs: alarms ring and patrols set out.');
+    makeNoise(enc, s, rs, actor, opts);
+  }
+}
+
+/** GM: the halls fall quiet again. */
+export function gmQuiet(session: Session): Session {
+  const s = clone(session);
+  s.noise = 0;
+  s.noiseAlerted = false;
+  pushLog(s, 'gm', 'gm-quiet', 'The halls fall quiet again.');
+  return s;
+}
+
+export const TOOL_QUALITY: { id: import('./types').ToolQuality; label: string; bonus: number; help: string }[] = [
+  { id: 'standard', label: "Thieves' tools", bonus: 0, help: 'A standard set.' },
+  { id: 'masterwork', label: 'Masterwork picks', bonus: 2, help: '+2 to pick.' },
+  { id: 'dwarven', label: 'Dwarven pick set', bonus: 1, help: '+1 to pick, and these picks never break.' },
+  { id: 'bent', label: 'Bent wire', bonus: -2, help: '-2 to pick, and it snaps on a failure by 3 or more when picks can break.' },
+  { id: 'improvised', label: 'Hairpin (improvised)', bonus: -5, help: '-5 to pick.' },
+];
+
+/** Adds the lockpicker's tool quality to a pick check. */
+export function applyTools(enc: Encounter, session: Session, nodeId: string, check: CheckInput): CheckInput {
+  const node = getNode(enc, nodeId);
+  const h = hackerFor(session, check.actor);
+  const bonus = TOOL_QUALITY.find((t) => t.id === (h?.tools ?? 'standard'))?.bonus ?? 0;
+  if (!node || !usesPicks(node) || node.puzzle || !bonus) return check;
+  return { ...check, total: check.total + bonus, bonus: (check.bonus ?? 0) + bonus };
+}
+
+/** Throws if the lock must be thawed or drained before this part can be picked. */
+export function assertTreated(enc: Encounter, session: Session, rs: Ruleset, nodeId: string) {
+  const node = getNode(enc, nodeId);
+  const need = needsTreatment(rs, enc, session);
+  if (node && usesPicks(node) && need) throw new Error(need === 'frozen' ? 'The lock is frozen solid. Thaw it first.' : 'The lock is full of water. Drain it first.');
+}
+
+/** Thaw a frozen lock or drain a flooded one. Takes 3 rounds. */
+export function treatLock(enc: Encounter, session: Session, rs: Ruleset, opts: Opts = {}): Session {
+  const need = needsTreatment(rs, enc, session);
+  if (!need) throw new Error('The lock needs no thawing or draining');
+  let s = clone(session);
+  s.treated = true;
+  pushLog(
+    s,
+    'success',
+    'lock-treated',
+    need === 'frozen' ? 'Flame and patience: the ice in the keyway melts and drips away.' : 'You tip the lock, the water runs out, and the pins move freely again.',
+  );
+  if (timeMode(rs, enc) === 'rounds') for (let i = 0; i < 3; i++) s = nextRound(enc, s, rs, opts);
+  return s;
+}
+
+const PUZZLE_NAMES: Record<string, string> = {
+  runes: 'runes',
+  rings: 'rings',
+  riddle: 'riddle',
+  sigil: 'sigil',
+  elements: 'sockets',
+};
+
+/**
+ * A successful check on a part with a puzzle that it doesn't simply open. Returns
+ * null when the ordinary pick rules apply (no puzzle, solved, "or" mode, or a failure).
+ */
+export function puzzleHack(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput): { session: Session; result: CheckResult } | null {
+  const node = getNode(enc, nodeId);
+  const p = node?.puzzle;
+  if (!node || !p || p.mode === 'or' || nodeState(session, nodeId).puzzleSolved) return null;
+  const block = attemptBlock(enc, session, nodeId, check.actor);
+  if (block) throw new Error(`Cannot attempt ${nodeId}: ${block}`);
+  const result = rs.resolveCheck(check, checkDc(enc, session, rs, node, check));
+  if (!result.success) return null;
+  const s = clone(session);
+  const ns = st(s, node);
+  const what = PUZZLE_NAMES[p.kind] ?? 'puzzle';
+  if (p.mode === 'and') {
+    ns.checkPassed = true;
+    pushLog(s, 'success', 'puzzle-check', `${node.name} yields to your skill, but its ${what} still bar the way. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `${node.name} yields to your skill, but its ${what} still bar the way.`;
+  } else {
+    ns.hints = Math.min(maxHints(p), (ns.hints ?? 0) + 1);
+    const done = ns.hints >= maxHints(p);
+    pushLog(
+      s,
+      'success',
+      'puzzle-hint',
+      `Study of ${node.name} reveals part of the ${what} (${ns.hints} of ${maxHints(p)}).${done ? ' That is all study can tell you.' : ''} ${result.total} vs DC ${result.dc}.`,
+      { nodeId },
+    );
+    s.log.at(-1)!.publicText = `Study of ${node.name} reveals part of the ${what}.`;
+  }
+  return { session: s, result };
+}
+
+/** Answer a puzzle. Right: it may open the part. Wrong: a failed attempt, and a sigil lashes back. */
+export function solvePuzzle(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, answer: unknown, actor?: string, opts: Opts = {}): Session {
+  const node = getNode(enc, nodeId);
+  const p = node?.puzzle;
+  if (!node || !p) throw new Error('That part has no puzzle');
+  const ns0 = nodeState(session, nodeId);
+  if (ns0.puzzleSolved || ns0.unlocked) throw new Error('Already solved');
+  const block = attemptBlock(enc, session, nodeId, actor);
+  if (block && block !== 'puzzle') throw new Error(`Cannot attempt ${node.name}: ${block}`);
+  const s = clone(session);
+  const ns = st(s, node);
+  const what = PUZZLE_NAMES[p.kind] ?? 'puzzle';
+  const who = hackerFor(s, actor);
+  if (checkAnswer(p, answer)) {
+    ns.puzzleSolved = true;
+    const opens = p.mode !== 'and' || ns.checkPassed;
+    pushLog(
+      s,
+      'success',
+      'puzzle-solved',
+      opens ? `The ${what} answer. ${node.name} opens.` : `The ${what} fall quiet. Now the mechanism of ${node.name} itself.`,
+      { nodeId },
+    );
+    if (opens) logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+    return s;
+  }
+  ns.puzzleTries = (ns.puzzleTries ?? 0) + 1;
+  recordFailure(s, who?.id);
+  pushLog(s, 'failure', 'puzzle-wrong', `The ${what} flare and fade. That was not the answer.`, { nodeId });
+  if (p.kind === 'sigil') {
+    pushLog(
+      s,
+      'failure',
+      'backlash',
+      `The sigil lashes back at ${who?.name ?? 'the picker'}: ${Math.max(1, node.tier)}d6 force damage (DC 13 Constitution save for half).`,
+      { nodeId },
+    );
+  }
+  if (!s.root) {
+    for (const trap of trapsGuarding(enc, s, nodeId)) {
+      const trig = triggerOf(rs, trap);
+      if (trig === 'fail' || (trig === 'fail5' && p.kind === 'sigil')) fireTrap(enc, s, rs, trap, who?.id, opts);
+    }
+    if (s.failures === enc.failureThreshold) {
+      pushLog(s, 'warning', 'failure-threshold', rs.messages.failureThreshold(s.failures, enc.failureThreshold));
+      for (const trap of enc.nodes.filter((t) => isCountermeasure(t.type) && isLive(s, t) && triggerOf(rs, t) === 'threshold')) {
+        fireTrap(enc, s, rs, trap, who?.id, opts);
+      }
+    }
+  }
+  addNoise(enc, s, rs, p.kind === 'sigil' ? 2 : 1, who?.id, opts);
+  return s;
+}
+
+const WHISPERS = [
+  'You are not the first hand to touch me. The others are still here.',
+  'Turn back, little thief. I know your name now.',
+  'Closer. Closer. Let me see your face.',
+  'Every pin you set is a year I take.',
+  'They left me in the dark too.',
+];
+
+/**
+ * After a failed pick: you feel how close it was, the noise carries, a gnomish
+ * spring may jab, and a cursed lock may bite or whisper.
+ */
+export function afterFailedPick(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, result: CheckResult, actor?: string, opts: Opts = {}): Session {
+  const node = getNode(enc, nodeId);
+  if (!node || result.success || !usesPicks(node)) return session;
+  const s = clone(session);
+  const h = hackerFor(s, actor);
+  const name = h?.name ?? 'the picker';
+  const maker = lockMaker(rs, enc);
+  const window = maker === 'elven' ? 4 : 2;
+  if (result.margin >= -window && !node.puzzle) {
+    pushLog(s, 'info', 'near-miss', `${node.name} gives a little under the pick. So close.`, { nodeId });
+  } else if (result.margin <= -10 && !node.puzzle) {
+    pushLog(s, 'info', 'far-miss', `Nothing. ${node.name} sits like stone.`, { nodeId });
+  }
+  if (maker !== 'elven') addNoise(enc, s, rs, result.margin <= -5 ? 2 : 1, actor, opts);
+  if (maker === 'gnomish' && !s.springSprung && result.margin <= -5) {
+    s.springSprung = true;
+    pushLog(s, 'failure', 'gnome-spring', `A gnomish spring snaps out of the keyway and jabs ${name}: 1d4 piercing.`, { nodeId });
+  }
+  const curse = lockCurse(rs, enc);
+  if (curse === 'mimic') {
+    if (!s.mimicAwake) {
+      s.mimicAwake = true;
+      pushLog(s, 'warning', 'mimic-wakes', 'The keyhole splits into a mouth full of teeth. The lock is a mimic!', { nodeId });
+    }
+    pushLog(s, 'failure', 'mimic-bite', `The mimic bites ${name}: +5 to hit, 1d8 + 3 piercing. On a hit, DC 13 Strength save or be stuck fast.`, { nodeId });
+  } else if (curse === 'soulbound') {
+    const line = WHISPERS[(s.failures + node.tier) % WHISPERS.length]!;
+    pushLog(s, 'warning', 'whisper', `The lock whispers to ${name}: "${line}" DC 13 Wisdom save or be frightened until the end of their next turn.`, { nodeId });
+  }
+  return s;
+}
+
+/** What the picker notices as they kneel: the maker's mark and the lock's state. */
+function openingNotes(enc: Encounter, s: Session, rs: Ruleset) {
+  const maker = lockMaker(rs, enc);
+  const notes: Record<string, string> = {
+    dwarven: 'Dwarven work: heavy iron, hard to force.',
+    elven: 'Elven work: fine and quiet. You will feel the pins from far off.',
+    gnomish: 'Gnomish work: brass, gears, and probably a surprise.',
+  };
+  if (notes[maker]) pushLog(s, 'info', 'maker', notes[maker]!);
+  if (maker === 'guild') {
+    const traps = enc.nodes.filter((t) => isCountermeasure(t.type) && t.armed && t.type !== 'fake-shell');
+    const first = traps[0];
+    pushLog(
+      s,
+      'info',
+      'maker',
+      `A guild mark is scratched beside the keyhole. In thieves' cant it reads: "${traps.length ? `${traps.length} trap${traps.length > 1 ? 's' : ''}. Mind the ${first!.name}.` : 'Clean. No traps.'}"`,
+    );
+  }
+  const cond: Record<string, string> = {
+    rusted: 'Rust crusts the keyway: hard to pick, but it might give to a good shove.',
+    oiled: 'The lock is freshly oiled. The pins move sweetly.',
+    frozen: 'Ice fills the keyway. Nothing will move until it is thawed.',
+    flooded: 'Water fills the lock. It must be drained before it can be picked.',
+  };
+  const c = lockCondition(rs, enc);
+  if (cond[c]) pushLog(s, 'info', 'condition', cond[c]!);
+  const curse = lockCurse(rs, enc);
+  if (curse !== 'none') pushLog(s, 'gm', 'curse', curse === 'mimic' ? 'This lock is a mimic. It wakes on the first failed pick.' : 'This lock is soulbound. It whispers on every failed pick.', { gmOnly: true });
 }

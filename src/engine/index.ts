@@ -6,3 +6,4 @@ export * from './session';
 export * from './visibility';
 export * from './format';
 export * from './actions';
+export * from './puzzle';

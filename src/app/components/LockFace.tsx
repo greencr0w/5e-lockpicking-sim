@@ -21,7 +21,7 @@ export function LockFace({
   selectedId: string | null;
   onSelect(id: string | null): void;
   /** The last pick result, briefly: sparks at the shear line on a set, the pick slipping on a miss. */
-  flash?: { id: string; kind: 'success' | 'failure' } | null;
+  flash?: { id: string; kind: 'success' | 'failure' | 'near' } | null;
 }) {
   const visible = view.nodes.filter((n) => !n.erased);
   const pins = visible.filter((n) => n.type === 'directory' || n.type === 'firewall').sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y);
@@ -39,7 +39,7 @@ export function LockFace({
   const plugBottom = 200;
 
   return (
-    <div className="lockface">
+    <div className={`lockface lockface--maker-${view.maker ?? 'none'} lockface--cond-${view.condition ?? 'sound'} ${view.needsTreatment ? 'is-untreated' : ''}`}>
       <svg className="lockface__svg" viewBox={`0 0 ${width} ${H}`} role="group" aria-label="Lock face">
         <defs>
           <linearGradient id="lf-brass" x1="0" x2="0" y1="0" y2="1">
@@ -67,6 +67,8 @@ export function LockFace({
           <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={5} className="lf-rivet" />
         ))}
         {view.daemonActive && <rect x={14} y={24} width={width - 28} height={212} className="lf-arcane" />}
+        <MakerMark maker={view.maker ?? "none"} x={56} y={70} />
+        <Condition condition={view.condition ?? 'sound'} untreated={!!view.needsTreatment} width={width} />
         {/* Plug (turns when every pin is set) */}
         <rect x={left - 30} y={plugTop} width={pins.length * CH + 40} height={plugBottom - plugTop} fill="url(#lf-plug)" className="lf-plug" />
         <line x1={left - 30} x2={left + pins.length * CH + 10} y1={shear} y2={shear} className="lf-shear" />
@@ -85,7 +87,7 @@ export function LockFace({
           const split = set ? shear : shear + 22;
           const keyTop = split;
           const driverBottom = split;
-          const cls = ['lf-pin', set ? 'is-set' : 'is-unset', p.hackable ? 'is-ready' : '', selectedId === p.id ? 'is-selected' : '', falseSet ? 'is-false' : ''].join(' ');
+          const cls = ['lf-pin', flash?.id === p.id && flash.kind === 'near' ? 'is-near' : '', set ? 'is-set' : 'is-unset', p.hackable ? 'is-ready' : '', selectedId === p.id ? 'is-selected' : '', falseSet ? 'is-false' : ''].join(' ');
           return (
             <g key={p.id} className={cls} onClick={() => onSelect(p.id)} role="button" aria-label={`${p.name}: ${set ? 'set' : 'not set'}`}>
               <rect x={x + 8} y={40} width={CH - 16} height={plugBottom - 40 - 6} className="lf-chamber" />
@@ -152,6 +154,7 @@ export function LockFace({
             </text>
           </g>
         ) : null}
+        {view.mimicAwake && <MimicMouth cx={56} cy={158} />}
         {view.lockout && (
           <text x={width / 2} y={24} className="lf-jammed">
             JAMMED
@@ -161,12 +164,18 @@ export function LockFace({
       <p className="lockface__caption">
         {boltOpen ? 'The bolt is drawn. The lock is open.' : pins.length ? 'Choose a pin to work it. Set every pin and the bolt draws back.' : ''}
       </p>
+      {view.loot && (boltOpen || gm) && (
+        <div className={`lockface__loot ${boltOpen ? 'is-open' : 'is-gm'}`}>
+          <p className="lockface__loot-title">{boltOpen ? 'Behind the lock' : 'Behind the lock (only you can see this until it opens)'}</p>
+          <p>{view.loot}</p>
+        </div>
+      )}
       {others.length > 0 && (
         <div className="lockface__others">
           {[...others.filter((n) => !isCountermeasure(n.type)), ...others.filter((n) => isCountermeasure(n.type))].map((n) => (
             <button
               key={n.id}
-              className={`lf-chip ${n.unlocked ? 'is-open' : ''} ${isCountermeasure(n.type) ? 'is-trap' : ''} ${selectedId === n.id ? 'is-selected' : ''}`}
+              className={`lf-chip ${n.unlocked ? 'is-open' : ''} ${isCountermeasure(n.type) ? 'is-trap' : ''} ${selectedId === n.id ? 'is-selected' : ''} ${n.puzzle && !n.puzzle.solved && !n.unlocked ? 'has-puzzle' : ''}`}
               onClick={() => onSelect(n.id)}
               title={TYPE_LABEL[n.type]}
             >
@@ -193,3 +202,90 @@ function spoolPath(cx: number, top: number, h: number): string {
   return `M${cx - 9} ${top} h18 v8 l-5 6 v${h - 28} l5 6 v8 h-18 v-8 l5 -6 v${-(h - 28)} l-5 -6 z`;
 }
 
+
+/** The maker's mark stamped above the keyhole. */
+function MakerMark({ maker, x, y }: { maker: string; x: number; y: number }) {
+  if (maker === 'none') return null;
+  const marks: Record<string, React.ReactNode> = {
+    // Hammer over anvil.
+    dwarven: <path d="M-12 8h24l-4 6h-16zM-8 8v-4h16v4M-2 4v-14M-8 -14h12v6h-12z" />,
+    // A leaf with its vein.
+    elven: <path d="M0 14C-14 2 -10 -10 0 -16C10 -10 14 2 0 14ZM0 14V-12M0 -2L-5 -7M0 4L5 -1" />,
+    // A gear.
+    gnomish: (
+      <>
+        <circle r={8} />
+        <circle r={3} />
+        {Array.from({ length: 8 }, (_, i) => (
+          <path key={i} d="M-2 -8v-5h4v5" transform={`rotate(${i * 45})`} />
+        ))}
+      </>
+    ),
+    // A thieves' cant scratch: a circle crossed with marks.
+    guild: <path d="M-10 -10L10 10M-10 10l4 -4M0 -12v6M10 -2h-6M-12 2h6M0 12v-6" />,
+  };
+  return (
+    <g className={`lf-mark lf-mark--${maker}`} transform={`translate(${x} ${y})`} aria-label={`${maker} maker's mark`}>
+      <title>{`${maker[0]!.toUpperCase()}${maker.slice(1)} work`}</title>
+      {marks[maker]}
+    </g>
+  );
+}
+
+/** Rust blooms, oil sheen, rime and icicles, or standing water. */
+function Condition({ condition, untreated, width }: { condition: string; untreated: boolean; width: number }) {
+  if (condition === 'rusted') {
+    const spots = [
+      [90, 60, 14],
+      [width - 120, 80, 18],
+      [width * 0.45, 214, 12],
+      [width * 0.7, 46, 9],
+      [40, 200, 11],
+      [width - 60, 200, 13],
+    ];
+    return (
+      <g className="lf-rust" pointerEvents="none">
+        {spots.map(([cx, cy, r], i) => (
+          <circle key={i} cx={cx} cy={cy} r={r} />
+        ))}
+      </g>
+    );
+  }
+  if (condition === 'oiled') return <rect className="lf-oil" x={20} y={30} width={width - 40} height={200} pointerEvents="none" />;
+  if (condition === 'frozen' && untreated) {
+    return (
+      <g className="lf-frost" pointerEvents="none">
+        <rect x={20} y={30} width={width - 40} height={200} />
+        {Array.from({ length: Math.floor((width - 60) / 40) }, (_, i) => (
+          <path key={i} d={`M${40 + i * 40} 230 l4 ${10 + ((i * 7) % 12)} l4 ${-(10 + ((i * 7) % 12))}`} />
+        ))}
+      </g>
+    );
+  }
+  if (condition === 'flooded' && untreated) {
+    return (
+      <g className="lf-water" pointerEvents="none">
+        <rect x={20} y={150} width={width - 40} height={80} />
+        <path d={`M20 150 q20 -5 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0`} />
+      </g>
+    );
+  }
+  return null;
+}
+
+/** Once a mimic wakes, the keyhole is a mouth. */
+function MimicMouth({ cx, cy }: { cx: number; cy: number }) {
+  return (
+    <g className="lf-mimic" pointerEvents="none" transform={`translate(${cx} ${cy})`}>
+      <ellipse rx={26} ry={34} className="lf-mimic__maw" />
+      {Array.from({ length: 6 }, (_, i) => (
+        <path key={`t${i}`} d={`M${-20 + i * 8} -24 l4 10 l4 -10`} className="lf-mimic__tooth" />
+      ))}
+      {Array.from({ length: 6 }, (_, i) => (
+        <path key={`b${i}`} d={`M${-20 + i * 8} 26 l4 -10 l4 10`} className="lf-mimic__tooth" />
+      ))}
+      <circle cx={0} cy={-50} r={7} className="lf-mimic__eye" />
+      <circle cx={0} cy={-50} r={2.5} className="lf-mimic__pupil" />
+    </g>
+  );
+}

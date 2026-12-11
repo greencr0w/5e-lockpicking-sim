@@ -571,3 +571,99 @@ body:has(.atmo--gust) .vigil__halo { animation: vigil-halo 0.35s ease-in-out 4; 
 @keyframes lf-spark { 0% { opacity: 1; stroke-dasharray: 2 30; } 60% { opacity: 0.9; } 100% { opacity: 0; stroke-dasharray: 30 30; } }
 .lf-tools.is-slip { animation: lf-slip 0.45s ease-out both; }
 @keyframes lf-slip { 0% { transform: translate(0, 0); } 25% { transform: translate(6px, 7px); } 55% { transform: translate(-3px, 2px); } 100% { transform: translate(0, 0); } }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- Noise meter ---- */
+.noise { display: inline-flex; align-items: center; gap: 0.4rem; font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.06em; color: var(--dim); text-transform: uppercase; }
+.noise__bar { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); background: #0a0806; }
+.noise__bar span { width: 5px; height: 12px; background: #1f1812; }
+.noise__bar span.on { background: var(--bronze); }
+.noise--high .noise__bar span.on { background: var(--torch); }
+.noise--alerted { color: var(--blood); }
+.noise--alerted .noise__bar { border-color: var(--blood); }
+.noise--alerted .noise__bar span.on { background: var(--blood); animation: noise-throb 1.2s ease-in-out infinite; }
+@keyframes noise-throb { 50% { opacity: 0.55; } }
+
+/* ---- Arcane puzzles ---- */
+.puzzle { border: 1px solid #2f4a45; background: radial-gradient(ellipse at 50% 0%, rgba(111, 168, 156, 0.08), transparent 70%), #0d0c0a; padding: 0.7rem 0.8rem; display: grid; gap: 0.5rem; }
+.puzzle__title { margin: 0; font-family: var(--mono); letter-spacing: 0.08em; color: var(--verdigris); text-transform: uppercase; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; }
+.puzzle__clue { margin: 0; padding: 0.5rem 0.7rem; font-family: var(--chronicle); font-style: italic; font-size: 1.05rem; color: var(--ink); border-left: 3px solid #2f4a45; background: rgba(111, 168, 156, 0.05); }
+.puzzle__gm { margin: 0; font-size: 0.9rem; color: var(--verdigris); font-style: italic; }
+.rune { vertical-align: middle; overflow: visible; }
+.rune path { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.puzzle > svg { width: 100%; max-width: 220px; justify-self: center; overflow: visible; }
+.puzzle__plate { fill: #17130f; stroke: #4a3d31; stroke-width: 3; }
+.puzzle__inner { fill: #0c0a08; stroke: #2a2119; stroke-width: 2; }
+.puzzle__keyhole { fill: #000; }
+.puzzle__rune { cursor: pointer; }
+.puzzle__rune circle { fill: #1b1612; stroke: #3b3026; stroke-width: 1.5; transition: fill 0.2s, stroke 0.2s; }
+.puzzle__rune path { fill: none; stroke: #6d6151; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.2s; }
+.puzzle__rune:hover circle { stroke: var(--verdigris); }
+.puzzle__rune.is-lit circle { fill: #15302b; stroke: #8fd1c2; }
+.puzzle__rune.is-lit path { stroke: #bff3e6; filter: drop-shadow(0 0 3px rgba(143, 209, 194, 0.9)); }
+.puzzle__rune.is-known circle { stroke: var(--bronze); }
+.puzzle__order { fill: #8fd1c2; font-size: 10px; text-anchor: middle; font-family: var(--mono); }
+.puzzle__known { fill: var(--bronze); font-size: 9px; text-anchor: middle; font-family: var(--mono); }
+.puzzle__known-row { margin: 0; display: flex; gap: 0.4rem; align-items: center; color: var(--dim); font-size: 0.9rem; }
+.puzzle__slot { display: inline-grid; place-items: center; width: 1.5rem; height: 1.7rem; border: 1px solid var(--line); color: var(--bronze); }
+.puzzle__notch { fill: var(--torch); }
+.puzzle__ring { transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.puzzle__ring-band { fill: none; stroke: #6b4f2e; stroke-width: 18; opacity: 0.55; }
+.puzzle__ring path { fill: none; stroke: #e2c38f; stroke-width: 1.2; stroke-linecap: round; }
+.puzzle__ring.is-locked .puzzle__ring-band { stroke: #8a6a3c; opacity: 0.9; }
+.puzzle__ring.is-locked path { stroke: #8fd1c2; }
+.puzzle__ring-ctl { display: grid; gap: 0.35rem; }
+.puzzle__ring-row { display: flex; align-items: center; gap: 0.5rem; color: var(--dim); }
+.puzzle__ring-row .rune { color: #e2c38f; }
+.puzzle__stud { cursor: default; }
+.puzzle__stud circle { fill: #1b1612; stroke: #4a3d31; stroke-width: 2; }
+.puzzle__stud .puzzle__stud-core { fill: #3b3026; stroke: none; }
+.puzzle__stud.is-ok { cursor: pointer; }
+.puzzle__stud.is-ok circle:first-child { stroke: #6b5843; }
+.puzzle__stud.is-ok:hover circle:first-child { stroke: var(--verdigris); }
+.puzzle__stud.is-lit .puzzle__stud-core { fill: #bff3e6; filter: drop-shadow(0 0 4px rgba(143, 209, 194, 0.9)); }
+.puzzle__stud.is-start circle:first-child { stroke: var(--bronze); }
+.puzzle__trace { fill: none; stroke: #8fd1c2; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px rgba(143, 209, 194, 0.8)); }
+.puzzle__guide { fill: none; stroke: var(--bronze); stroke-width: 2; stroke-dasharray: 3 5; opacity: 0.7; }
+.puzzle__sockets { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
+.puzzle__socket { display: grid; justify-items: center; gap: 0.3rem; }
+.puzzle__gem { width: 34px; height: 34px; border-radius: 50% !important; border: 3px solid #4a3d31; background: #0a0806; box-shadow: inset 0 0 8px #000, 0 0 0 2px #000; }
+.puzzle__socket.is-known .puzzle__gem { border-color: var(--bronze); }
+.puzzle__letters { margin: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; font-family: var(--mono); font-size: 1.2rem; color: var(--ink); }
+.puzzle__letters span { min-width: 1ch; text-align: center; }
+.puzzle__letters .is-space { width: 0.7rem; }
+.lf-chip.has-puzzle { border-color: #2f4a45; color: var(--verdigris); }
+
+/* ---- Lock face: makers, condition, mimic, loot ---- */
+.lockface--maker-dwarven .lf-housing { stroke: #7a7f84; stroke-width: 5; }
+.lockface--maker-elven .lf-housing { stroke: #8fb7ae; stroke-width: 2; }
+.lockface--maker-gnomish .lf-housing { stroke: #c89b5c; stroke-dasharray: 10 3; }
+.lockface--maker-guild .lf-housing { stroke: #3a3027; }
+.lf-mark { fill: none; stroke: #8e7c62; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+.lf-mark--dwarven { stroke: #9aa1a8; }
+.lf-mark--elven { stroke: #8fb7ae; }
+.lf-mark--gnomish { stroke: #c89b5c; }
+.lf-mark--guild { stroke: #6b5843; stroke-width: 1.2; }
+.lf-rust circle { fill: #7a3b14; opacity: 0.35; filter: blur(3px); }
+.lf-oil { fill: url(#lf-brass); opacity: 0.06; }
+.lf-frost rect { fill: rgba(190, 220, 235, 0.14); stroke: rgba(210, 235, 245, 0.5); stroke-width: 2; stroke-dasharray: 1 4; }
+.lf-frost path { fill: rgba(200, 230, 245, 0.6); }
+.lf-water rect { fill: rgba(60, 100, 120, 0.35); }
+.lf-water path { fill: none; stroke: rgba(150, 190, 210, 0.6); stroke-width: 1.5; animation: water-lap 3s ease-in-out infinite; }
+@keyframes water-lap { 50% { transform: translateX(-10px); } }
+.lf-mimic__maw { fill: #2a0806; stroke: #5a0f0a; stroke-width: 2; }
+.lf-mimic__tooth { fill: #e6dcc4; }
+.lf-mimic__eye { fill: #e8d27a; stroke: #3a0d08; stroke-width: 2; animation: mimic-blink 4s steps(1) infinite; }
+.lf-mimic__pupil { fill: #000; }
+.lf-mimic { animation: mimic-in 0.4s ease-out both; }
+@keyframes mimic-in { 0% { transform-box: fill-box; opacity: 0; } 100% { opacity: 1; } }
+@keyframes mimic-blink { 0%, 92% { opacity: 1; } 94% { opacity: 0.1; } 96% { opacity: 1; } }
+.lf-pin.is-near { animation: pin-near 0.5s ease-in-out both; }
+@keyframes pin-near { 20% { transform: translateY(-3px); } 45% { transform: translateY(1px); } 70% { transform: translateY(-2px); } 100% { transform: translateY(0); } }
+.lockface__loot { margin: 0.2rem auto 0; max-width: 40rem; padding: 0.6rem 0.9rem; background: #e2d3b0; color: #2a1d10; border: 1px solid #000; box-shadow: inset 0 0 30px rgba(120, 80, 30, 0.35), 0 4px 12px rgba(0, 0, 0, 0.6); font-family: var(--chronicle); font-size: 1.05rem; }
+.lockface__loot.is-open { animation: loot-in 0.8s ease-out both; }
+.lockface__loot.is-gm { opacity: 0.6; }
+.lockface__loot p { margin: 0; }
+.lockface__loot-title { font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.1em; text-transform: uppercase; color: #6b3c12; margin-bottom: 0.25rem !important; }
+@keyframes loot-in { 0% { opacity: 0; transform: translateY(8px); } 100% { opacity: 1; transform: none; } }
