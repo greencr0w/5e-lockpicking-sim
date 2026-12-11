@@ -15,6 +15,12 @@ services:
       # Plain http only. Without this, sign-in won't stick. Remove it (or set
       # true) once the site is served over https.
       COOKIE_SECURE: "false"
+      # Optional preset GM account. Put GM_USERNAME=... and GM_PASSWORD=...
+      # (or GM_PASSWORD_HASH=...) in the stack's Environment box in Komodo.
+      # Left empty, the first person to sign in becomes the admin.
+      GM_USERNAME: ${GM_USERNAME:-}
+      GM_PASSWORD: ${GM_PASSWORD:-}
+      GM_PASSWORD_HASH: ${GM_PASSWORD_HASH:-}
     volumes:
       # Accounts, saved locks, rooms and nightly backups live here and survive
       # redeploys and image updates.
