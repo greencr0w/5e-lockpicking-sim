@@ -1713,3 +1713,13 @@ export function pickBonus(h: HackerState | undefined): { value: number; note: st
   const note = `Dex ${sign(h.dexMod)}${mult ? `, ${prof === 'expertise' ? 'expertise' : 'proficiency'} ${sign(p)}` : ', not proficient'}`;
   return { value: h.dexMod + p, note };
 }
+
+/** The lock is open: the challenge is won. Logs a victory line once per opening with how it went. */
+export function victory(enc: Encounter, session: Session): Session {
+  const s = clone(session);
+  const rounds = s.round;
+  const bits = [`${rounds} round${rounds === 1 ? '' : 's'}`, `${s.failures} failed attempt${s.failures === 1 ? '' : 's'}`];
+  if (s.distractions) bits.push(`the patrol drawn off ${s.distractions} time${s.distractions === 1 ? '' : 's'}`);
+  pushLog(s, 'success', 'victory', `VICTORY: ${enc.name} is open. ${bits.join(', ')}.`);
+  return s;
+}

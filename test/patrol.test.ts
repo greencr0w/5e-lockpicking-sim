@@ -189,3 +189,15 @@ describe('traps behind an open lock', () => {
     expect(close.purge).toBeNull();
   });
 });
+
+describe('victory', () => {
+  it('logs a victory line once, when the lock opens', () => {
+    const { enc, s, ids } = lock();
+    const open = applyAction(enc, s, rs, { type: 'hack', nodeId: ids.p1!, check: t(30) }, gm);
+    const wins = open.log.filter((l) => l.event === 'victory');
+    expect(wins).toHaveLength(1);
+    expect(wins[0]!.text).toMatch(/^VICTORY: .* is open\. \d+ rounds?, 0 failed attempts/);
+    const after = applyAction(enc, open, rs, { type: 'nextRound' }, gm);
+    expect(after.log.filter((l) => l.event === 'victory')).toHaveLength(1);
+  });
+});

@@ -9,6 +9,7 @@
 
 export type Cue =
   | 'pinSet'
+  | 'victory'
   | 'slip'
   | 'bolt'
   | 'snap'
@@ -363,6 +364,12 @@ export function play(cue: Cue) {
       for (let i = 0; i < 4; i++) metal(a, i * 0.12 + r() * 0.05, 3000 + r() * 1500, 0.05, 0.03);
       hiss(a, 0.2, 1, 0.04, 'highpass', 5000, 0.7, 0.2);
       break;
+    case 'victory':
+      // The lock gives: the bolt draws back, then three bright bell notes rising.
+      thud(a, 0, 90, 0.18, 0.15);
+      metal(a, 0.05, 1600, 0.3, 0.05);
+      [392, 494, 587, 784].forEach((f, i) => bellStrike(a, 0.35 + i * 0.22, f, 0.045, i === 3 ? 2.4 : 1.2));
+      break;
     case 'horn':
       // The watch is roused: a distant horn.
       tone(a, 147, 0, 1.4, 'sawtooth', 0.04, 150, 0.25);
@@ -393,7 +400,7 @@ export function play(cue: Cue) {
   }
 }
 
-const PRIORITY: Cue[] = ['bite', 'backlash', 'horn', 'snap', 'trap', 'impact', 'needle', 'acid', 'bell', 'grind', 'bolt', 'growl', 'magic', 'whisper', 'thaw', 'fizzle', 'detector', 'runeTouch', 'dialClick', 'leverLift', 'keyCut', 'splinter', 'slip', 'pinSet', 'keyring', 'footsteps', 'toll', 'found', 'quill'];
+const PRIORITY: Cue[] = ['victory', 'bite', 'backlash', 'horn', 'snap', 'trap', 'impact', 'needle', 'acid', 'bell', 'grind', 'bolt', 'growl', 'magic', 'whisper', 'thaw', 'fizzle', 'detector', 'runeTouch', 'dialClick', 'leverLift', 'keyCut', 'splinter', 'slip', 'pinSet', 'keyring', 'footsteps', 'toll', 'found', 'quill'];
 
 /** Plays the most important sound among new log events; a plain log line gets a quill scratch. */
 export function playFor(events: string[], opts: { quill?: boolean } = {}) {
@@ -406,6 +413,7 @@ export function playFor(events: string[], opts: { quill?: boolean } = {}) {
 export function cueFor(event: string): Cue | null {
   if (event === 'mimic-wakes' || event === 'mimic-bite') return 'bite';
   if (event === 'backlash') return 'backlash';
+  if (event === 'victory') return 'victory';
   if (event === 'watch-alerted') return 'horn';
   if (event === 'whisper') return 'whisper';
   if (event === 'lock-treated') return 'thaw';

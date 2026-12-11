@@ -121,7 +121,7 @@ function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext): Check
 export function applyAction(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
   let next = applyOne(enc, session, rs, action, ctx);
   // Lock games: once the bolt is drawn (picked, raked or opened by the GM) every pin, ward and bolt is open.
-  if (!session.root && next.root && S.lockRules(rs)) next = S.openWholeLock(enc, next, rs);
+  if (!session.root && next.root && S.lockRules(rs)) next = S.victory(enc, S.openWholeLock(enc, next, rs));
   // Lock games: passive Perception gets a look after every action.
   return S.passiveSpot(enc, next, rs);
 }

@@ -193,7 +193,7 @@ export function Console({
         </span>
         {view.root && <span className="chip chip--good">LOCK OPEN</span>}
         {view.rank === 'member' && <span className="chip chip--good">ARCANE LOCK SUPPRESSED</span>}
-        {view.daemonActive && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">ARCANE LOCK +10</span>}
+        {view.daemonActive && !view.root && (gm || view.nodes.some((n) => n.type === 'security')) && <span className="chip chip--warn">ARCANE LOCK +10</span>}
         {(view.noiseLimit ?? 0) > 0 && <NoiseMeter noise={view.noise ?? 0} limit={view.noiseLimit!} alerted={!!view.noiseAlerted} />}
         {gm && (view.noise ?? 0) > 0 && (
           <button className="btn" title="Let the halls fall quiet: the noise meter goes back to empty" onClick={() => act({ type: 'gmQuiet' })}>
@@ -241,6 +241,7 @@ export function Console({
         {toolbarExtra}
       </div>
 
+      <Victory view={view} />
       <Alerts
         view={view}
         gm={gm}
@@ -379,6 +380,51 @@ export function Console({
       </div>
     </div>
     </SecretRolls.Provider>
+  );
+}
+
+/**
+ * The challenge is won: a banner over the lock once the bolt is drawn, with
+ * what lies behind it and how the attempt went. Dismissed per opening.
+ */
+function Victory({ view }: { view: View }) {
+  const win = [...view.log].reverse().find((l) => l.event === 'victory');
+  const key = `lps.victory.${view.encounterName}`;
+  const [seen, setSeen] = useState<string>(() => sessionStorage.getItem(key) ?? '');
+  if (!win || !view.root) return null;
+  const dismiss = () => {
+    setSeen(`${win.id}@${win.at}`);
+    try {
+      sessionStorage.setItem(key, `${win.id}@${win.at}`);
+    } catch {
+      /* private mode */
+    }
+  };
+  if (seen === `${win.id}@${win.at}`) {
+    return (
+      <div className="victory-strip" role="status">
+        <strong>CHALLENGE COMPLETE</strong> The lock is open.
+      </div>
+    );
+  }
+  const summary = win.text.replace(/^VICTORY: /, '');
+  return (
+    <div className="victory" role="dialog" aria-modal="true" aria-label="The lock is open" onClick={dismiss}>
+      <div className="victory__card" onClick={(e) => e.stopPropagation()}>
+        <p className="victory__eyebrow">Challenge complete</p>
+        <h2 className="victory__title">The lock is open</h2>
+        <p className="victory__summary">{summary}</p>
+        {view.loot && (
+          <div className="victory__loot">
+            <p className="victory__loot-title">Behind the lock</p>
+            <p>{view.loot}</p>
+          </div>
+        )}
+        <button className="btn btn--primary" autoFocus onClick={dismiss}>
+          Onward
+        </button>
+      </div>
+    </div>
   );
 }
 
