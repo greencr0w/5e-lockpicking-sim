@@ -160,9 +160,27 @@ describe('warded demo', () => {
     // Beating it by 10 rakes the lock open, but the barrier seal holds.
     expect(t.root).toBe(true);
     expect(buildView(enc, t, rs).nodes.find((n) => n.id === id('Sealed Compartment'))!.block).toBe('warded');
-    t = act(enc, t, { type: 'dispel', nodeId: id('Sealed Compartment'), slot: 5 });
+    t = act(enc, t, { type: 'dispel', nodeId: id('Sealed Compartment'), slot: 6 });
     expect(t.nodes[id('Sealed Compartment')]!.ward!.ended).toBe(true);
     t = act(enc, t, pick(id('Sealed Compartment'), 20));
     expect(t.complete).toBeTruthy();
+  });
+});
+
+describe('techno-arcana in the lock', () => {
+  it('arcane clockwork adds 5 and shows its machine check once identified', () => {
+    const { enc, lid, s } = chest(preset('clockwork-ward', 14));
+    let t = act(enc, s, { type: 'detectMagic' });
+    expect(playerView(enc, t, rs).nodes.find((n) => n.id === lid)!.ward!.altCheck).toBeUndefined();
+    t = act(enc, t, { type: 'wardCheck', nodeId: lid, purpose: 'identify', check: ck(13) });
+    expect(playerView(enc, t, rs).nodes.find((n) => n.id === lid)!.ward).toMatchObject({ name: 'Arcane clockwork', altCheck: "Intelligence with tinker's tools" });
+    t = act(enc, t, { type: 'wardCheck', nodeId: lid, purpose: 'unravel', check: ck(14) });
+    expect(t.nodes[lid]!.ward!.suppressedUntil).toBeGreaterThan(t.round);
+  });
+
+  it('an arcane capacitor discharges 4d10 lightning as the part opens', () => {
+    const { enc, lid, s } = chest(preset('arcane-capacitor', 14));
+    const t = act(enc, s, pick(lid, 40));
+    expect(t.log.find((l) => l.event === 'glyph')!.text).toMatch(/Arcane capacitor.*lightning damage \(4d10\).*DC 14 Dexterity/);
   });
 });

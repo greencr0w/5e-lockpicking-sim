@@ -56,6 +56,12 @@ export interface Ward {
   school?: string;
   /** Shown to players once identified. */
   note?: string;
+  /**
+   * Another check that unravels it by hand, for techno-arcana that is part
+   * machine ("Intelligence with tinker's tools", "Intelligence (Computers)").
+   * Players may use it or the game's usual unravel check.
+   */
+  altCheck?: string;
 }
 
 /** Ward state in a running session (NodeState.ward). */
@@ -89,6 +95,8 @@ export interface ArcanaRules {
   magic: string;
   /** "level" or "rank". */
   level: string;
+  /** What players call each kind: a glyph in 5e, a trigger in Genesis Terminal. */
+  kindNames: Record<WardKind, string>;
   /** Detection: Detect Magic, Esper Sense. */
   detect: string;
   /** Ends magic: Dispel Magic, Unravel Effect. */
@@ -114,6 +122,7 @@ export interface ArcanaRules {
 export const DEFAULT_ARCANA: ArcanaRules = {
   magic: 'magic',
   level: 'level',
+  kindNames: { seal: 'seal', glyph: 'glyph', veil: 'illusion' },
   detect: 'Detect Magic',
   dispel: 'Dispel Magic',
   dispelAbility: 'spellcasting ability',
@@ -130,11 +139,23 @@ export const DEFAULT_ARCANA: ArcanaRules = {
     { power: 'symbol', kind: 'glyph', name: 'Symbol (death)', level: 7, effect: 'damage', damage: '10d10', damageType: 'necrotic', save: 'Constitution', school: 'abjuration', help: 'A deadly rune: 10d10 necrotic, Constitution save for half. Dispel Magic needs a check (DC 17) below 7th level.' },
     { power: 'illusory-wall', kind: 'veil', name: 'Major Image', level: 3, school: 'illusion', help: 'An illusion hides the part. Investigation on the part before it, against the caster\'s DC, sees through it.' },
     { power: 'warding-seal', kind: 'seal', name: 'Warding seal', level: 5, barrier: true, school: 'abjuration', help: 'Homebrew: no pick turns while the seal holds. Dispel it, unravel it with Arcana, or speak the word.' },
+    { power: 'attuned-lock', kind: 'seal', name: 'Attuned lock', level: 4, barrier: true, school: 'abjuration', help: 'Homebrew: opens only for its attuned bearer. Set the bearer\'s true name as the command word; a sending or a forged token can stand in. Dispel Magic at 4th level ends the attunement.' },
+    { power: 'magic-mouth', kind: 'glyph', name: 'Magic Mouth', level: 2, effect: 'alarm', school: 'illusion', help: 'A mouth appears on the lock and shouts a warning as it opens: every alarm rings and the patrol sets out.' },
+    { power: 'invisible-keyhole', kind: 'veil', name: 'Invisibility', level: 2, school: 'illusion', help: 'The part is invisible. Investigation on the part before it (feeling for it) finds it; Detect Magic shows it.' },
+    // Techno-arcana: artificer and gnomish work that is half spell, half machine.
+    { power: 'clockwork-ward', kind: 'seal', name: 'Arcane clockwork', level: 3, bonus: 5, school: 'transmutation', altCheck: "Intelligence with tinker's tools", help: "Techno-arcana: an enchanted escapement that resets the pins as you lift them. DC +5. Arcana or tinker's tools against the maker's DC jam it for a minute; Dispel Magic ends the enchantment." },
+    { power: 'arcane-capacitor', kind: 'glyph', name: 'Arcane capacitor', level: 4, effect: 'damage', damage: '4d10', damageType: 'lightning', save: 'Dexterity', school: 'evocation', altCheck: "Intelligence with tinker's tools", help: "Techno-arcana: a charged coil that discharges into whoever opens the part (4d10 lightning, Dexterity save for half). Earth it with tinker's tools or unravel it with Arcana." },
+    { power: 'runic-engine', kind: 'seal', name: 'Runic engine', level: 6, barrier: true, school: 'abjuration', altCheck: "Intelligence with tinker's tools", help: "Techno-arcana: a humming engine of runes and gears holds the bolt. No pick turns until it is stopped: Dispel Magic at 6th level, Arcana or tinker's tools against its DC, or the operator's command word." },
   ],
 };
 
 export function arcanaOf(rs: { arcana?: Partial<ArcanaRules> }): ArcanaRules {
-  return { ...DEFAULT_ARCANA, ...(rs.arcana ?? {}), suppress: { ...DEFAULT_ARCANA.suppress, ...(rs.arcana?.suppress ?? {}) } };
+  return {
+    ...DEFAULT_ARCANA,
+    ...(rs.arcana ?? {}),
+    kindNames: { ...DEFAULT_ARCANA.kindNames, ...(rs.arcana?.kindNames ?? {}) },
+    suppress: { ...DEFAULT_ARCANA.suppress, ...(rs.arcana?.suppress ?? {}) },
+  };
 }
 
 // ---------------------------------------------------------------- state helpers
@@ -223,6 +244,8 @@ export interface WardView {
   fired: boolean;
   /** Identified and it answers to a word (players never see the word). */
   hasWord?: boolean;
+  /** Identified techno-arcana: the other check that unravels it. */
+  altCheck?: string;
   /** GM only: the whole ward, password included. */
   gm?: Ward;
 }
@@ -251,6 +274,7 @@ export function wardView(node: NetNode, session: Session, gm: boolean): WardView
     v.level = w.level;
     if (w.note) v.note = w.note;
     if (w.password) v.hasWord = true;
+    if (w.altCheck) v.altCheck = w.altCheck;
   } else if (ws.found) {
     // A located glyph or a seen-through veil: players know what sort of thing it is, not which spell.
     v.kind = w.kind;
@@ -282,7 +306,7 @@ export function readWard(raw: unknown): Ward | undefined {
   if (raw.barrier === true) w.barrier = true;
   if (typeof raw.password === 'string' && raw.password.trim()) w.password = raw.password.slice(0, 100);
   if (raw.effect === 'damage' || raw.effect === 'alarm' || raw.effect === 'none') w.effect = raw.effect;
-  for (const k of ['damage', 'damageType', 'save', 'school', 'note'] as const) {
+  for (const k of ['damage', 'damageType', 'save', 'school', 'note', 'altCheck'] as const) {
     const v = strOr(raw[k]);
     if (v) w[k] = v;
   }

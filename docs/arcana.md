@@ -14,6 +14,16 @@ ward actions in `src/engine/session.ts`.
 | Glyph | Goes off when the part opens: damage with a save, or every alarm rings | Glyph of Warding, Alarm, Symbol | Programmed Trigger, Sensor Trigger, Baneful Trigger |
 | Veil | Hides the part: it isn't found when the part before it opens | Major Image | Illusory Design |
 
+### Ready-made wards in the lock sim
+
+Arcane Lock, Glyph of Warding, Alarm, Symbol (death), Major Image, Magic Mouth and Invisibility come from the SRD. Homebrew: a warding seal and an attuned lock (barriers), and three pieces of **techno-arcana**, gnomish or artificer work that is half spell, half machine:
+
+- **Arcane clockwork** (seal, DC +5): an enchanted escapement that resets the pins.
+- **Arcane capacitor** (glyph, 4d10 lightning): a charged coil that discharges into whoever opens the part.
+- **Runic engine** (barrier seal, 6th level): runes and gears that hold the bolt.
+
+Each has a *machine check* (`altCheck`, Intelligence with tinker's tools) that unravels it just as Arcana does, so a tinkerer can deal with it without magic. Any ward can be given a machine check in the editor.
+
 ## Ways past
 
 | Action | Check | Effect |
@@ -43,6 +53,7 @@ NetNode.ward?: {
   damageType?: string; save?: string;
   password?: string | null;   // GM only, never sent to players
   school?: string; note?: string;
+  altCheck?: string;          // techno-arcana: another check that unravels it
 }
 NodeState.ward?: { sensed?, found?, identified?, suppressedUntil?: round, ended?, fired? }
 ```

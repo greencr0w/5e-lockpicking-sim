@@ -83,8 +83,9 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
 
 /**
  * A wizard's coffer that shows off wards: an Arcane Lock on the lid, a Glyph of
- * Warding on the inner tray, an Alarm on the strap, and a false bottom hidden by
- * an illusion. Detect Magic, Arcana, Investigation, Knock and Dispel Magic all
+ * Warding on the inner tray, an Alarm on the strap, a false bottom hidden by
+ * an illusion, and gnomish techno-arcana (arcane clockwork, a charged coil and a
+ * runic engine holding the last bolt). Detect Magic, Arcana, Investigation, Knock and Dispel Magic all
  * have something to do here.
  */
 export function wardedDemoEncounter(ruleset: Ruleset): Encounter {
@@ -103,6 +104,18 @@ export function wardedDemoEncounter(ruleset: Ruleset): Encounter {
         tier: 2,
         ward: { kind: 'seal', power: 'arcane-lock', name: 'Arcane Lock', level: 2, dc: 15, bonus: 10, school: 'abjuration', password: 'Nyx' },
       }],
+    ['cogs', 'directory', 'strap', 0, 320, {
+        name: 'Clockwork Tumbler',
+        tier: 1,
+        content: 'A brass tumbler that ticks softly. Behind it, a spare key on a hook.',
+        ward: { kind: 'seal', power: 'clockwork-ward', name: 'Arcane clockwork', level: 3, dc: 14, bonus: 5, school: 'transmutation', altCheck: "Intelligence with tinker's tools" },
+      }],
+    ['coil', 'data', 'cogs', 0, 480, {
+        name: 'Copper Coil Drawer',
+        tier: 1,
+        content: 'A drawer of copper wire, lodestones and a spare arcane focus.',
+        ward: { kind: 'glyph', power: 'arcane-capacitor', name: 'Arcane capacitor', level: 4, dc: 14, effect: 'damage', damage: '4d10', damageType: 'lightning', save: 'Dexterity', school: 'evocation', altCheck: "Intelligence with tinker's tools" },
+      }],
     ['note', 'data', 'strap', 160, 320, { name: 'Tucked Note', tier: 0, content: 'Apprentice: the coffer answers to the name of my old cat. Do NOT touch the tray.' }],
     ['tray', 'data', 'lid', 400, 320, {
         name: 'Inner Tray',
@@ -120,7 +133,7 @@ export function wardedDemoEncounter(ruleset: Ruleset): Encounter {
         name: 'Sealed Compartment',
         tier: 2,
         content: 'The last compartment slides open.',
-        ward: { kind: 'seal', power: 'warding-seal', name: 'Warding seal', level: 5, dc: 15, barrier: true, school: 'abjuration', note: 'Its runes spell a warning: the seal unravels only for a strong dispel.' },
+        ward: { kind: 'seal', power: 'runic-engine', name: 'Runic engine', level: 6, dc: 15, barrier: true, school: 'abjuration', altCheck: "Intelligence with tinker's tools", note: 'A gnomish engine of runes and brass gears holds the bolt. Stop it with a strong dispel, Arcana, or a tinker\'s hands.' },
       }],
   ];
   for (const [key, type, parent, x, y, partial = {}] of specs) {

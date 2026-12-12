@@ -1377,12 +1377,12 @@ export function speakWard(enc: Encounter, session: Session, rs: Ruleset, nodeId:
     const ws = wardOf(s, node);
     ws.suppressedUntil = s.round + rounds;
     ws.sensed = true;
-    pushLog(s, 'success', 'ward-word', `"${said}": the ${wardName(node, ws)} on ${node.name} dims and lets you pass for ${rounds} rounds.`, { nodeId });
+    pushLog(s, 'success', 'ward-word', `The word is right: the ${wardName(node, ws)} on ${node.name} dims and lets you pass for ${rounds} rounds.`, { nodeId });
   } else if (node.password && !attemptBlock(enc, s, nodeId)) {
     // Not the ward's word: try it as the part's own key or password.
     return enterPassword(enc, session, rs, nodeId, said);
   } else {
-    pushLog(s, 'info', 'ward-word-wrong', `"${said}": nothing happens.`, { nodeId });
+    pushLog(s, 'info', 'ward-word-wrong', `You try a word at ${node.name}. Nothing happens.`, { nodeId });
   }
   return s;
 }

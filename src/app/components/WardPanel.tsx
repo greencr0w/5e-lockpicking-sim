@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { arcanaOf, WARD_KINDS } from '../../engine';
-import type { CheckInput, Ruleset, SituationModifier, WardPurpose, WardView } from '../../engine';
+import { arcanaOf } from '../../engine';
+import type { ArcanaRules, CheckInput, Ruleset, SituationModifier, WardPurpose, WardView } from '../../engine';
 import { CheckForm } from './HackPanel';
 
 /**
@@ -15,12 +15,10 @@ export interface WardActions {
   gm(patch: { sensed?: boolean; found?: boolean; identified?: boolean; ended?: boolean; suppressRounds?: number }): void;
 }
 
-const ordinal = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`);
-
 /** One line on what is known of the ward, for players and the GM. */
-export function wardSummary(w: WardView, levelWord: string): string {
-  const kind = w.kind ? (WARD_KINDS.find((k) => k.id === w.kind)?.label ?? w.kind).toLowerCase() : 'aura';
-  const what = w.name ? `${w.name} (${ordinal(w.level ?? 1)} ${levelWord} ${kind})` : w.kind ? `A ${kind}` : 'A magical aura';
+export function wardSummary(w: WardView, A: ArcanaRules): string {
+  const kind = w.kind ? A.kindNames[w.kind] : 'aura';
+  const what = w.name ? `${w.name} (${A.level} ${w.level ?? 1} ${kind})` : w.kind ? `A ${kind}` : `An aura of ${A.magic}`;
   const school = w.school && !w.name?.toLowerCase().includes(w.school) ? `, ${w.school}` : '';
   const state = w.fired ? 'spent' : w.ended ? 'gone' : w.suppressed ? `quiet for ${w.suppressedFor} more round${w.suppressedFor === 1 ? '' : 's'}` : 'active';
   return `${what}${school}: ${state}.`;
@@ -56,7 +54,7 @@ export function WardPanel({
     <div className="ward">
       {ward && known && (
         <p className={`ward__line ${ward.active ? 'ward__line--live' : ''}`}>
-          <span className="chip chip--arcane">WARD</span> {wardSummary(ward, A.level)}
+          <span className="chip chip--arcane">WARD</span> {wardSummary(ward, A)}
           {ward.hasWord && !ward.ended ? ' It answers to a command word.' : ''}
           {ward.note && ward.identified ? ` ${ward.note}` : ''}
         </p>
@@ -101,6 +99,13 @@ export function WardPanel({
                   <summary>Unravel it by hand</summary>
                   <p className="hint">Against the caster's DC. A seal falls quiet for a while; a glyph or illusion is gone. Botch a glyph by 5 and it goes off.</p>
                   <CheckForm ruleset={ruleset} title="Unravel it" check={A.unravelCheck} onSubmit={act.check('unravel')} modifiers={unravelModifiers} preset={unravelPreset} />
+                </details>
+              )}
+              {ward.active && ward.altCheck && (
+                <details>
+                  <summary>Work it as a machine</summary>
+                  <p className="hint">Part machine, part {A.magic}: the same unravel, made with {ward.altCheck} instead.</p>
+                  <CheckForm ruleset={ruleset} title="Jam the mechanism" check={ward.altCheck} onSubmit={act.check('unravel')} />
                 </details>
               )}
             </>

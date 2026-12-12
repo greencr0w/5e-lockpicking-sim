@@ -127,6 +127,10 @@ export function WardEditor({ ward, ruleset, onChange }: { ward: Ward | undefined
         <input value={ward.password ?? ''} autoComplete="off" onChange={(e) => set({ password: e.target.value })} />
       </label>
       <label className="field">
+        Machine check <span className="hint">(optional techno-arcana: another check that unravels it, such as Intelligence with tinker's tools)</span>
+        <input value={ward.altCheck ?? ''} onChange={(e) => set({ altCheck: e.target.value })} />
+      </label>
+      <label className="field">
         Note <span className="hint">(players read it once they identify the ward)</span>
         <input value={ward.note ?? ''} onChange={(e) => set({ note: e.target.value })} />
       </label>
