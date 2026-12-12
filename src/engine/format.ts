@@ -1,5 +1,6 @@
 import { ENCOUNTER_FORMAT_VERSION, validateGraph } from './encounter';
 import { readPuzzle } from './puzzle';
+import { COMPLICATIONS } from './complications';
 import { NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
 import type { Encounter, NetNode, NodeType, Objective, Reward, TrapTrigger } from './types';
 
@@ -144,6 +145,21 @@ export function migrateEncounter(raw: Record<string, unknown>): Record<string, u
   return out;
 }
 
+/** Timing bar, heist planning, complications deck and tells: all optional, all off unless set. Same layout as Genesis Terminal. */
+function readExtras(m: Record<string, unknown>): Partial<Encounter> {
+  const out: Partial<Encounter> = {};
+  const int = (v: unknown, lo: number, hi: number, dflt: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : dflt);
+  if (m.timingBar === true) out.timingBar = true;
+  if (m.tells === true) out.tells = true;
+  if (isObj(m.planning) && int(m.planning.rolls, 0, 10, 0) > 0) out.planning = { rolls: int(m.planning.rolls, 1, 10, 3), dc: int(m.planning.dc, 1, 40, 12) };
+  if (isObj(m.complications)) {
+    const ids = new Set(COMPLICATIONS.map((c) => c.id));
+    const cards = Array.isArray(m.complications.cards) ? m.complications.cards.filter((c): c is string => typeof c === 'string' && ids.has(c)) : [];
+    out.complications = { every: int(m.complications.every, 0, 20, 0), ...(cards.length ? { cards: [...new Set(cards)] } : {}) };
+  }
+  return out;
+}
+
 export function readEncounter(raw: unknown): Encounter {
   if (!isObj(raw)) throw new ImportError('Encounter is not an object');
   const m = migrateEncounter(raw);
@@ -168,6 +184,7 @@ export function readEncounter(raw: unknown): Encounter {
     ...(typeof m.loot === 'string' && m.loot ? { loot: m.loot.slice(0, 4000) } : {}),
     ...(readObjectives(m.objectives).length ? { objectives: readObjectives(m.objectives).filter((o) => !o.nodeId || (m.nodes as { id?: unknown }[]).some((n) => isObj(n) && n.id === o.nodeId)) } : {}),
     ...(m.objectiveMode === 'any' ? { objectiveMode: 'any' as const } : {}),
+    ...readExtras(m),
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : now,
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : now,
   };

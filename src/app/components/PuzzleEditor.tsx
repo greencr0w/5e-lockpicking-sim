@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ELEMENTS, PUZZLE_KINDS, PUZZLE_MODES, puzzleProblems, randomPuzzle } from '../../engine';
+import { ELEMENTS, PUZZLE_KINDS, PUZZLE_MODES, RIDDLES, puzzleProblems, randomPuzzle, scrambleTiles } from '../../engine';
 import type { Puzzle, PuzzleKind } from '../../engine';
 import { RuneGlyph, answerText } from './PuzzlePanel';
 
@@ -14,7 +14,7 @@ export function PuzzleEditor({ puzzle, arcane = true, onChange }: { puzzle: Puzz
   }
   const problems = puzzleProblems(puzzle);
   const set = (patch: Partial<Puzzle>) => onChange({ ...puzzle, ...patch });
-  const numbered = puzzle.kind !== 'riddle' && puzzle.kind !== 'elements';
+  const numbered = puzzle.kind !== 'riddle' && puzzle.kind !== 'elements' && puzzle.kind !== 'tiles';
   return (
     <fieldset className="puzzle-edit">
       <legend>
@@ -53,6 +53,39 @@ export function PuzzleEditor({ puzzle, arcane = true, onChange }: { puzzle: Puzz
         <textarea rows={3} value={puzzle.clue} onChange={(e) => set({ clue: e.target.value })} />
       </label>
       {numbered && <NumberList puzzle={puzzle} onChange={(sequence) => set({ sequence })} />}
+      {puzzle.kind === 'riddle' && (
+        <label className="field">
+          From the riddle book
+          <select
+            value=""
+            onChange={(e) => {
+              const r = RIDDLES[Number(e.target.value)];
+              if (r) set({ clue: r.clue, answer: r.answer });
+            }}
+          >
+            <option value="">Pick a riddle…</option>
+            {RIDDLES.map((r, i) => (
+              <option key={i} value={i}>
+                {r.answer}: {r.clue.slice(0, 60)}
+                {r.clue.length > 60 ? '…' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {puzzle.kind === 'tiles' && (
+        <div className="field">
+          Seal scramble <span className="hint">(the solution is worked out for you)</span>
+          <div className="btn-row">
+            {[6, 14, 24].map((n) => (
+              <button key={n} type="button" className="btn btn--small" onClick={() => set(toTiles(scrambleTiles(n)))}>
+                New scramble ({n <= 6 ? 'easy' : n <= 14 ? 'fair' : 'hard'})
+              </button>
+            ))}
+          </div>
+          <span className="hint">Slides needed: about {(puzzle.sequence ?? []).length}. Each hint shows the next tile to slide.</span>
+        </div>
+      )}
       {puzzle.kind === 'riddle' && (
         <label className="field">
           Answer
@@ -136,4 +169,8 @@ function NumberList({ puzzle, onChange }: { puzzle: Puzzle; onChange(seq: number
       )}
     </label>
   );
+}
+
+function toTiles(r: { tiles: number[]; solution: number[] }): Partial<Puzzle> {
+  return { tiles: r.tiles, sequence: r.solution };
 }

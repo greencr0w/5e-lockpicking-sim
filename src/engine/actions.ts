@@ -2,7 +2,8 @@ import { rollDice } from './dice';
 import type { Rng } from './dice';
 import type { Ruleset } from './ruleset';
 import * as S from './session';
-import type { CheckInput, ConnectionType, Encounter, HackerState, Session, ThreatState } from './types';
+import { INTEL_USES } from './types';
+import type { Boost, CheckInput, ConnectionType, Encounter, HackerState, IntelUse, RollMode, Session, ThreatState } from './types';
 
 /**
  * Every change to a running session, as data. The same reducer runs in table
@@ -30,6 +31,11 @@ export type Action =
   | { type: 'traceFight'; check: CheckInput }
   /** Lock games: draw the patrol off. Spectators (watchers) may take this one too; `by` names a GM-run helper who has no character. */
   | { type: 'distractPatrol'; check: CheckInput; by?: string }
+  | { type: 'listen'; nodeId: string; check: CheckInput }
+  /** Anyone may study the lock for a curse, or scout and spend intel before the attempt. */
+  | { type: 'studyCurse'; check: CheckInput; by?: string }
+  | { type: 'scout'; check: CheckInput; by?: string }
+  | { type: 'spendIntel'; use: IntelUse; nodeId?: string }
   | { type: 'disconnect' }
   | { type: 'purgeCopy'; nodeIds: string[]; check: CheckInput }
   | { type: 'cleanse'; check: CheckInput }
@@ -55,6 +61,8 @@ export type Action =
   | { type: 'gmRemoveHacker'; hackerId: string }
   | { type: 'gmReconnect'; hackerId: string }
   | { type: 'gmNote'; text: string; gmOnly?: boolean }
+  | { type: 'gmStartRun' }
+  | { type: 'gmDrawComplication' }
   | { type: 'reset' };
 
 export const HACKER_ACTIONS = new Set<Action['type']>([
@@ -76,12 +84,18 @@ export const HACKER_ACTIONS = new Set<Action['type']>([
   'lockoutBypass',
   'traceFight',
   'distractPatrol',
+  'listen',
+  'studyCurse',
+  'scout',
+  'spendIntel',
   'disconnect',
   'purgeCopy',
   'cleanse',
 ]);
 
 export type Role = 'gm' | 'hacker' | 'spectator';
+
+export const SPECTATOR_ACTIONS = new Set<Action['type']>(['distractPatrol', 'studyCurse', 'scout', 'spendIntel']);
 
 export interface ActionContext {
   role: Role;
@@ -101,19 +115,26 @@ export class ActionError extends Error {}
 export function allowed(role: Role, action: Action): boolean {
   if (role === 'gm') return true;
   if (role === 'hacker') return HACKER_ACTIONS.has(action.type);
-  // Watchers can't pick, but they can go and distract the patrol.
-  return action.type === 'distractPatrol';
+  // Watchers can't pick, but they can distract the patrol, study the lock, and help plan.
+  return SPECTATOR_ACTIONS.has(action.type);
 }
 
-function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext): CheckInput {
+function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext, boost?: Boost | null): CheckInput {
   const mustRoll = check.request || (ctx.secretRolls && ctx.role !== 'gm');
   const base: CheckInput = { ...check, actor: ctx.role === 'gm' ? (check.actor ?? ctx.actor) : ctx.actor };
   if (!mustRoll) {
     if (typeof check.total !== 'number' || !Number.isFinite(check.total)) throw new ActionError('A check needs a total');
     return base;
   }
-  const mode = check.mode === 'advantage' || check.mode === 'disadvantage' ? check.mode : 'normal';
-  const bonus = Number.isFinite(check.bonus) ? Math.max(-20, Math.min(30, Math.trunc(check.bonus!))) : 0;
+  let mode: RollMode = check.mode === 'advantage' || check.mode === 'disadvantage' ? check.mode : 'normal';
+  let bonus = Number.isFinite(check.bonus) ? Math.max(-20, Math.min(30, Math.trunc(check.bonus!))) : 0;
+  // The server rolls, so it adds edges itself (puzzles, tells, intel, complications). Players who roll their own add them on their screen.
+  if (boost) {
+    const adv = mode === 'advantage' || !!boost.advantage;
+    const dis = mode === 'disadvantage' || !!boost.disadvantage;
+    mode = adv && !dis ? 'advantage' : dis && !adv ? 'disadvantage' : 'normal';
+    bonus += boost.bonus ?? 0;
+  }
   const dice = rollDice(rs.diceForMode(mode), 20, ctx.rng);
   return { ...base, mode, bonus, dice, total: rs.totalFromDice(dice, bonus, mode), request: false };
 }
@@ -148,14 +169,32 @@ function applyOneInner(enc: Encounter, session: Session, rs: Ruleset, action: Ac
   switch (action.type) {
     case 'hack': {
       S.assertTreated(enc, session, rs, action.nodeId);
-      const ck = S.applyTools(enc, session, action.nodeId, S.applyReliableTalent(session, rs, c(action.check)));
+      const boost = typeof action.nodeId === 'string' ? S.pendingBoost(session, action.nodeId) : null;
+      const ck = S.applyTools(enc, session, action.nodeId, S.applyReliableTalent(session, rs, prepareCheck(rs, action.check, ctx, boost)));
       S.assertHasPicks(enc, session, rs, action.nodeId, ck.actor);
       const gated = S.puzzleHack(enc, session, rs, action.nodeId, ck);
-      if (gated) return S.spendTime(enc, gated.session, rs, o);
+      if (gated) return S.spendTime(enc, S.consumeBoosts(enc, gated.session, action.nodeId, boost), rs, o);
       const out = S.attemptHack(enc, session, rs, action.nodeId, ck, o);
-      const picked = S.afterPick(enc, out.session, rs, action.nodeId, out.result, ck.actor);
+      const picked = S.afterPick(enc, S.consumeBoosts(enc, out.session, action.nodeId, boost), rs, action.nodeId, out.result, ck.actor);
       return S.spendTime(enc, S.afterFailedPick(enc, picked, rs, action.nodeId, out.result, ck.actor, o), rs, o);
     }
+    case 'listen':
+      return S.spendTime(enc, S.listenToPart(enc, session, rs, String(action.nodeId), c(action.check), o).session, rs, o);
+    case 'studyCurse':
+    case 'scout': {
+      const who = ctx.role === 'spectator' ? ctx.name : ctx.role === 'gm' && typeof action.by === 'string' && action.by.trim() ? action.by : session.hackers[ctx.role === 'gm' ? (action.check?.actor ?? actor ?? '') : (actor ?? '')]?.name;
+      return action.type === 'scout'
+        ? S.scout(enc, session, rs, c(action.check), who ?? 'Someone', o).session
+        : S.studyCurse(enc, session, rs, c(action.check), who ?? 'Someone', o).session;
+    }
+    case 'spendIntel':
+      if (!INTEL_USES.includes(action.use)) throw new ActionError('Unknown use of intel');
+      if (action.nodeId !== undefined && (typeof action.nodeId !== 'string' || (ctx.role !== 'gm' && !S.nodeState(session, action.nodeId).discovered))) throw new ActionError('No such part');
+      return S.spendIntel(enc, session, rs, action.use, action.nodeId);
+    case 'gmStartRun':
+      return S.gmStartRun(enc, session, rs, o);
+    case 'gmDrawComplication':
+      return S.gmDrawComplication(enc, session, rs, o);
     case 'solvePuzzle':
       return S.spendTime(enc, S.solvePuzzle(enc, session, rs, String(action.nodeId), action.answer, actor, o), rs, o);
     case 'treatLock':

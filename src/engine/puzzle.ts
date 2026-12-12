@@ -20,6 +20,7 @@ export const PUZZLE_KINDS: { id: PuzzleKind; label: string; help: string; arcane
   { id: 'dial', label: 'Combination dial', help: 'Turn the dial to each number in turn. Listening at the dial gives the numbers away.', arcane: false, hintCheck: 'Wisdom (Perception)' },
   { id: 'wards', label: 'Warded keyway', help: 'Cut a key blank so its bit slips past every ward. Peering into the keyway shows where the wards sit.', arcane: false, hintCheck: 'Intelligence (Investigation)' },
   { id: 'levers', label: 'Lever tumblers', help: 'Lift each lever to exactly its gate. Lift one too far and the detector trips.', arcane: false, hintCheck: "Dexterity with thieves' tools" },
+  { id: 'tiles', label: 'Sliding tile seal', help: 'Slide the stone tiles until the seal is whole again. Study shows which tiles to slide first.', arcane: true, hintCheck: 'Intelligence (Arcana or Investigation)' },
 ];
 
 export const isArcanePuzzle = (p: Puzzle) => PUZZLE_KINDS.find((k) => k.id === p.kind)?.arcane ?? true;
@@ -32,6 +33,25 @@ export const PUZZLE_MODES: { id: PuzzleMode; label: string; help: string }[] = [
   { id: 'and', label: 'Check and puzzle', help: 'The check and the puzzle are both needed.' },
   { id: 'or', label: 'Check or puzzle', help: 'Either one opens it.' },
   { id: 'hints', label: 'Puzzle; checks give hints', help: 'Only the puzzle opens it. Each successful study check reveals part of the answer.' },
+  { id: 'edge', label: 'Check; puzzle gives an edge', help: 'The check opens it as usual. Solving the puzzle first gives advantage on that check. Wrong answers are not failures, but three lose the edge.' },
+];
+
+/** Wrong answers an edge puzzle allows before the edge is lost. */
+export const EDGE_TRIES = 3;
+
+/** The solved seal: tiles 1-8 in order, the gap last. */
+export const TILES_SOLVED = [1, 2, 3, 4, 5, 6, 7, 8, 0];
+
+/** Original riddles for command-word doors (the GM can write their own). */
+export const RIDDLES: { clue: string; answer: string }[] = [
+  { clue: 'The more of me you take, the more you leave behind. What am I?', answer: 'footsteps' },
+  { clue: 'I have a mouth but never eat, a bed but never sleep, and I run but never walk.', answer: 'river' },
+  { clue: 'I am kept in a cage of bone, I wag but have no tail, and one slip of me can lose a kingdom.', answer: 'tongue' },
+  { clue: 'Light me and I weep; let me weep long enough and I die. What am I?', answer: 'candle' },
+  { clue: 'Forged without fire, I hold every door; give me to a thief and I hold none. Speak me and pass.', answer: 'key' },
+  { clue: 'The dead carry me, the living spend me, and the dragon sleeps on me.', answer: 'gold' },
+  { clue: 'I follow you all day and vanish at noon; at night I am everywhere and nowhere.', answer: 'shadow' },
+  { clue: 'The one who makes me sells me; the one who buys me never uses me; the one who uses me never knows. What am I?', answer: 'coffin' },
 ];
 
 export const RUNE_COUNT = 12;
@@ -53,6 +73,10 @@ export interface PuzzleView {
   hints: number;
   maxHints: number;
   tries: number;
+  /** tiles: the scrambled seal to play on (not the answer). */
+  board?: number[];
+  /** Edge mode: too many wrong answers have lost the edge. */
+  burned?: boolean;
 }
 
 export function normalizeWord(text: string): string {
@@ -68,8 +92,9 @@ function partsOf(p: Puzzle): (number | string)[] {
   return p.sequence ?? [];
 }
 
-/** How many hints a puzzle can give: never the whole answer. */
+/** How many hints a puzzle can give: never the whole answer. A tile seal shows at most its first 3 slides. */
 export function maxHints(p: Puzzle): number {
+  if (p.kind === 'tiles') return Math.max(0, Math.min(3, (p.sequence ?? []).length - 1));
   if (p.kind === 'riddle') return Math.floor(normalizeWord(p.answer ?? '').length / 2);
   return Math.max(0, partsOf(p).length - 1);
 }
@@ -109,11 +134,62 @@ export function puzzleView(p: Puzzle, state: { puzzleSolved?: boolean; checkPass
     hints,
     maxHints: maxHints(p),
     tries: state.puzzleTries ?? 0,
+    ...(p.kind === 'tiles' ? { board: [...(p.tiles ?? [])] } : {}),
+    ...(p.mode === 'edge' && (state.puzzleTries ?? 0) >= EDGE_TRIES ? { burned: true } : {}),
   };
+}
+
+// ---------------------------------------------------------------- sliding tile seal
+
+export function tileNeighbours(i: number): number[] {
+  const [x, y] = [i % 3, Math.floor(i / 3)];
+  return [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].filter(([a, b]) => a! >= 0 && a! < 3 && b! >= 0 && b! < 3).map(([a, b]) => b! * 3 + a!);
+}
+
+/** Slides one tile (by its number) into the gap. Returns the new board, or null if it isn't next to the gap. */
+export function slideTile(board: number[], tile: number): number[] | null {
+  const at = board.indexOf(tile);
+  const gap = board.indexOf(0);
+  if (tile === 0 || at < 0 || !tileNeighbours(gap).includes(at)) return null;
+  const next = [...board];
+  next[gap] = tile;
+  next[at] = 0;
+  return next;
+}
+
+/** A scrambled seal made by random slides back from solved, with the slides that undo it. */
+export function scrambleTiles(moves: number, rnd = Math.random): { tiles: number[]; solution: number[] } {
+  let board = [...TILES_SOLVED];
+  const made: number[] = [];
+  let last = -1;
+  while (made.length < moves) {
+    const gap = board.indexOf(0);
+    const options = tileNeighbours(gap).map((i) => board[i]!).filter((t) => t !== last);
+    const t = options[Math.floor(rnd() * options.length)]!;
+    board = slideTile(board, t)!;
+    made.push(t);
+    last = t;
+  }
+  if (board.every((v, i) => v === TILES_SOLVED[i])) return scrambleTiles(moves, rnd);
+  return { tiles: board, solution: [...made].reverse() };
+}
+
+function isPermutation9(t: number[]): boolean {
+  return t.length === 9 && [...t].sort().every((v, i) => v === i);
 }
 
 /** True if the answer solves the puzzle. Answers are numbers (runes, rings, sigil), element names, or a word. */
 export function checkAnswer(p: Puzzle, answer: unknown): boolean {
+  if (p.kind === 'tiles') {
+    // The answer is the tiles slid, in order; replayed from the scramble, it must end with the seal whole.
+    if (!Array.isArray(answer) || answer.length === 0 || answer.length > 300 || !isPermutation9(p.tiles ?? [])) return false;
+    let board: number[] | null = [...p.tiles!];
+    for (const t of answer) {
+      if (typeof t !== 'number' || !board) return false;
+      board = slideTile(board, t);
+    }
+    return !!board && board.every((v, i) => v === TILES_SOLVED[i]);
+  }
   if (p.kind === 'riddle') return typeof answer === 'string' && normalizeWord(answer) !== '' && normalizeWord(answer) === normalizeWord(p.answer ?? '');
   if (!Array.isArray(answer)) return false;
   const want = partsOf(p);
@@ -165,6 +241,10 @@ export function puzzleProblems(p: Puzzle): string[] {
       if (seq.length < 2 || seq.length > 7) out.push('Use 2 to 7 levers.');
       if (seq.some((n) => !Number.isInteger(n) || n < 1 || n > LEVER_HEIGHTS)) out.push('Lever heights run 1 to 5.');
       break;
+    case 'tiles':
+      if (!isPermutation9(p.tiles ?? [])) out.push('The seal needs tiles 1 to 8 and one gap.');
+      else if (!checkAnswer(p, p.sequence)) out.push('The stored solution does not complete the seal. Press "New scramble".');
+      break;
     case 'elements':
       if (!p.sockets?.length || p.sockets.length > 6) out.push('Use 1 to 6 sockets.');
       if ((p.sockets ?? []).some((e) => !(ELEMENTS as readonly string[]).includes(e))) out.push('Unknown element.');
@@ -213,8 +293,14 @@ export function randomPuzzle(kind: PuzzleKind, mode: PuzzleMode = 'and', rnd = M
     }
     case 'levers':
       return { kind, mode, clue: 'Five levers stacked behind the keyhole, each with its own gate. A detector lever waits to catch any that rise too far.', sequence: Array.from({ length: 5 }, () => 1 + pick(5)) };
-    case 'riddle':
-      return { kind, mode, clue: 'The more of me you take, the more you leave behind. What am I?', answer: 'footsteps' };
+    case 'riddle': {
+      const r = RIDDLES[pick(RIDDLES.length)]!;
+      return { kind, mode, clue: r.clue, answer: r.answer };
+    }
+    case 'tiles': {
+      const { tiles, solution } = scrambleTiles(14, rnd);
+      return { kind, mode, clue: 'A stone seal, cut into tiles and slid out of true. Set the carving whole and the door will know you.', tiles, sequence: solution };
+    }
   }
 }
 
@@ -229,5 +315,7 @@ export function readPuzzle(raw: unknown): Puzzle | undefined {
   if (Array.isArray(r.sequence)) p.sequence = r.sequence.slice(0, 12).map((n) => Math.trunc(Number(n)) || 0);
   if (typeof r.answer === 'string') p.answer = r.answer.slice(0, 80);
   if (Array.isArray(r.sockets)) p.sockets = r.sockets.slice(0, 6).map((e) => String(e).toLowerCase());
+  if (Array.isArray(r.tiles)) p.tiles = r.tiles.slice(0, 9).map((n) => Math.trunc(Number(n)) || 0);
+  if (kind === 'tiles' && Array.isArray(r.sequence)) p.sequence = r.sequence.slice(0, 300).map((n) => Math.trunc(Number(n)) || 0);
   return p;
 }

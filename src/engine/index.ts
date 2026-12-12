@@ -7,3 +7,4 @@ export * from './visibility';
 export * from './format';
 export * from './actions';
 export * from './puzzle';
+export * from './complications';

@@ -155,13 +155,14 @@ export interface Objective {
   rewards?: Reward[];
 }
 
-export type PuzzleKind = 'runes' | 'rings' | 'riddle' | 'sigil' | 'elements' | 'dial' | 'wards' | 'levers';
+export type PuzzleKind = 'runes' | 'rings' | 'riddle' | 'sigil' | 'elements' | 'dial' | 'wards' | 'levers' | 'tiles';
 /**
  * and: the check and the puzzle are both needed.
  * or: either one opens it.
  * hints: only the puzzle opens it; each successful check reveals part of the answer.
+ * edge: the check still opens it; solving the puzzle first gives advantage on that check.
  */
-export type PuzzleMode = 'and' | 'or' | 'hints';
+export type PuzzleMode = 'and' | 'or' | 'hints' | 'edge';
 
 export interface Puzzle {
   kind: PuzzleKind;
@@ -177,6 +178,44 @@ export interface Puzzle {
   answer?: string;
   /** elements: the element each socket takes, in order. */
   sockets?: string[];
+  /** tiles: the scrambled seal, 9 places row by row, 0 = the gap, 1-8 the tiles. `sequence` holds a solution (tiles to slide). */
+  tiles?: number[];
+}
+
+/** A pending edge on a check: advantage, disadvantage and/or a flat bonus, and where it came from. Same as Genesis Terminal. */
+export interface Boost {
+  advantage?: boolean;
+  disadvantage?: boolean;
+  bonus?: number;
+  from: string;
+}
+
+/** Heist planning: scouting rolls before the attempt. Same layout as Genesis Terminal. */
+export interface PlanningRules {
+  rolls: number;
+  dc: number;
+}
+
+export type IntelUse = 'reveal' | 'prep' | 'hint' | 'edge';
+export const INTEL_USES: IntelUse[] = ['reveal', 'prep', 'hint', 'edge'];
+
+export interface PlanningState {
+  active: boolean;
+  rollsLeft: number;
+  intel: number;
+}
+
+/** Complications deck. Same layout as Genesis Terminal, with dungeon cards. */
+export interface ComplicationRules {
+  /** Draw every this many rounds. 0: only when the GM draws. */
+  every: number;
+  /** Card ids in the deck. Empty or missing: every card. */
+  cards?: string[];
+}
+
+export interface DeckState {
+  pile: string[];
+  drawn: { card: string; round: number; text: string }[];
 }
 
 export interface RulesetRef {
@@ -204,6 +243,14 @@ export interface Encounter {
   objectives?: Objective[];
   /** Win when all objectives are done (default) or any one. */
   objectiveMode?: 'all' | 'any';
+  /** Timing bar on pick checks: stop it in the sweet spot for advantage. Off unless set. */
+  timingBar?: boolean;
+  /** Heist planning before the attempt. Off unless set. */
+  planning?: PlanningRules | null;
+  /** Complications deck. Off unless set. */
+  complications?: ComplicationRules | null;
+  /** Lock games: players may listen to a part (Perception) for its tell and advantage on the next pick. Off unless set. */
+  tells?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -247,6 +294,12 @@ export interface NodeState {
   hints?: number;
   /** Lock games: wrong answers given. */
   puzzleTries?: number;
+  /** An edge waiting for the next check on this part (edge puzzle, a tell, intel). */
+  edge?: Boost;
+  /** DC change from intel or complications. */
+  dcMod?: number;
+  /** Lock games: someone has listened to this part. */
+  listened?: boolean;
 }
 
 export type ConnectionType = 'basic' | 'shallow' | 'deep';
@@ -362,4 +415,16 @@ export interface Session {
   complete?: { at: string; round: number } | null;
   /** Lock games: times the patrol has been drawn off. Each one makes them more suspicious (DC +1). */
   distractions?: number;
+  /** Heist planning, before the attempt starts. */
+  planning?: PlanningState | null;
+  /** Complications deck. */
+  deck?: DeckState | null;
+  /** An edge (or a snag) waiting for the next pick, from a complication. */
+  nextCheck?: Boost | null;
+  /** Lock games: someone has studied the lock for a curse (Insight). True once the curse (or its absence) is known. */
+  curseKnown?: boolean;
+  /** Lock games: the curse was spotted before it showed itself, so it loses its surprise. */
+  curseSpotted?: boolean;
+  /** Lock games: the part opened most recently (a spiteful lock can spring it shut). */
+  lastOpened?: string;
 }
