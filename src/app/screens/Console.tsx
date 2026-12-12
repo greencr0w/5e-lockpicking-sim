@@ -14,6 +14,7 @@ import { ClickRhythm, DeckPanel, PlanningPanel } from '../components/Extras';
 import { TerminalLog } from '../components/TerminalLog';
 import type { Controller } from '../controller';
 import { Icon, iconFor } from '../icons';
+import { PatrolLantern } from '../components/PatrolLantern';
 import { TYPE_LABEL } from '../labels';
 import type { Prefs } from '../storage';
 
@@ -268,6 +269,7 @@ export function Console({
       </div>
 
       <Victory view={view} />
+      {view.patrol && view.trace && !view.complete && <PatrolLantern clock={view.trace} now={now} />}
       <Alerts
         view={view}
         gm={gm}
