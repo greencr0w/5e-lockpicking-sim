@@ -78,12 +78,15 @@ export function Console({
   prefs,
   toolbarExtra,
   sideExtra,
+  coach,
 }: {
   ctl: Controller;
   ruleset: Ruleset;
   prefs: Prefs;
   toolbarExtra?: React.ReactNode;
   sideExtra?: React.ReactNode;
+  /** Tutorial panel, given what is selected. */
+  coach?: (view: View, selected: string | null) => React.ReactNode;
 }) {
   const { view, gm, dispatch } = ctl;
   const [selected, setSelected] = useState<string | null>(null);
@@ -291,6 +294,7 @@ export function Console({
         </div>
         <aside className="side">
           <div className="inspector">
+            {coach?.(view, selected)}
             {!ctl.fixedActor && view.hackers.length > 1 && (
               <label className="field field--inline">
                 Acting as

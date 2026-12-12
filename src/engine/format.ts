@@ -170,6 +170,7 @@ export function readEncounter(raw: unknown): Encounter {
     ...(typeof m.loot === 'string' && m.loot ? { loot: m.loot.slice(0, 4000) } : {}),
     ...(readObjectives(m.objectives).length ? { objectives: readObjectives(m.objectives).filter((o) => !o.nodeId || (m.nodes as { id?: unknown }[]).some((n) => isObj(n) && n.id === o.nodeId)) } : {}),
     ...(m.objectiveMode === 'any' ? { objectiveMode: 'any' as const } : {}),
+    ...(m.tutorial === true ? { tutorial: true } : {}),
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : now,
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : now,
   };
