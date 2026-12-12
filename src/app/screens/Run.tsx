@@ -1,4 +1,5 @@
 import type { Encounter, Ruleset, Session } from '../../engine';
+import { Tutorial } from '../components/Tutorial';
 import { useLocalController } from '../controller';
 import { go } from '../hooks';
 import type { Prefs } from '../storage';
@@ -13,6 +14,7 @@ export function Run({ encounter, ruleset, session, prefs }: { encounter: Encount
       ctl={ctl}
       ruleset={ruleset}
       prefs={prefs}
+      coach={encounter.tutorial ? (view, selected) => <Tutorial view={view} selected={selected} /> : undefined}
       toolbarExtra={
         <>
           <button className="btn" onClick={() => window.open(`#/play/${encounter.id}`, `eghs-play-${encounter.id}`, 'popup,width=1100,height=800')}>

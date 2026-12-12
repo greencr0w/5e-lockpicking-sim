@@ -204,6 +204,8 @@ export interface Encounter {
   objectives?: Objective[];
   /** Win when all objectives are done (default) or any one. */
   objectiveMode?: 'all' | 'any';
+  /** Show the step-by-step tutorial on the run screen. */
+  tutorial?: boolean;
   createdAt: string;
   updatedAt: string;
 }
