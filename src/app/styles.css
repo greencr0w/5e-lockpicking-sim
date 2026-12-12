@@ -397,6 +397,10 @@ h1.glow::after { content: ''; display: block; height: 6px; margin-top: 0.3rem; b
 .alert details summary { cursor: pointer; }
 .alert .btn { color: var(--ink); }
 .alert .hint { color: #5a4630; }
+/* Check forms inside a parchment notice (distract the patrol, hold back the doom): dark ink, not the panel's pale ink */
+.alert .hack-panel h3, .alert .hack-panel h3 .dc { color: #3a1a0a; }
+.alert .hack-panel .field, .alert .hack-panel label:not(.on), .alert .hack-panel .edge-note { color: #4a2e08; }
+
 
 /* Lockcraft actions under a part */
 .lockcraft { border-top: 1px solid var(--iron); padding-top: 0.3rem; }
@@ -786,3 +790,36 @@ body:has(.atmo--gust) .vigil__halo { animation: vigil-halo 0.35s ease-in-out 4; 
 .lockcraft--arcane summary { color: var(--verdigris); }
 .lockcraft--arcane summary::before { content: '✶'; }
 .ward-edit legend { color: var(--verdigris); }
+
+/* ---- Patrol: lantern light creeps in from the right as the patrol comes round (--p = 0..1) ---- */
+.patrol-lantern {
+  position: fixed; inset: 0; z-index: 40; pointer-events: none;
+  background: radial-gradient(ellipse calc(14vw + 60vw * var(--p)) calc(30vh + 60vh * var(--p)) at 100% 62%, rgba(224, 149, 47, calc(0.1 + 0.3 * var(--p))), rgba(224, 149, 47, calc(0.04 + 0.1 * var(--p))) 45%, transparent 75%);
+  transition: background 1.2s ease-out;
+  animation: lantern-sway 3.1s ease-in-out infinite;
+}
+.patrol-lantern::after {
+  content: ''; position: absolute; top: 8%; bottom: 8%; right: 0; width: calc(3px + 14px * var(--p));
+  background: linear-gradient(180deg, transparent, rgba(255, 196, 110, calc(0.15 + 0.6 * var(--p))) 35% 75%, transparent);
+  filter: blur(4px);
+}
+.patrol-lantern.is-near { animation-duration: 1.7s; }
+.patrol-lantern.is-paused { animation: none; opacity: 0.6; }
+@keyframes lantern-sway { 0%, 100% { opacity: 1; transform: translateY(0); } 35% { opacity: 0.82; transform: translateY(-6px); } 70% { opacity: 0.95; transform: translateY(4px); } }
+body.reduce-motion .patrol-lantern { animation: none; }
+
+/* ---- Victory: embers rise around the card ---- */
+.victory::before, .victory::after {
+  content: ''; position: absolute; width: 6px; height: 6px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff1c9 0 30%, rgba(224, 149, 47, 0.8) 45%, transparent 70%);
+  box-shadow: 0 0 12px 4px rgba(224, 149, 47, 0.45), 90px 40px 0 -1px rgba(224, 149, 47, 0.5), -120px 70px 0 -2px rgba(255, 200, 120, 0.45);
+  animation: victory-ember 5s ease-in infinite;
+}
+.victory::before { left: 34%; bottom: 18%; }
+.victory::after { right: 30%; bottom: 22%; animation-delay: -2.5s; }
+@keyframes victory-ember {
+  0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; }
+  50% { transform: translate(18px, -200px); } 85% { opacity: 0.7; }
+  100% { transform: translate(-10px, -420px); opacity: 0; }
+}
+body.reduce-motion .victory::before, body.reduce-motion .victory::after { display: none; }

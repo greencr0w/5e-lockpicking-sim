@@ -1,6 +1,7 @@
 import { rollDice } from './dice';
 import type { Rng } from './dice';
 import type { Ruleset } from './ruleset';
+import { getNode } from './encounter';
 import * as S from './session';
 import { INTEL_USES } from './types';
 import type { Boost, CheckInput, ConnectionType, Encounter, HackerState, IntelUse, RollMode, Session, ThreatState } from './types';
@@ -158,9 +159,23 @@ export function applyAction(enc: Encounter, session: Session, rs: Ruleset, actio
   return S.passiveSpot(enc, next, rs);
 }
 
+/**
+ * What the player's screen would allow. The table-mode GM may do anything, but an
+ * online player's client is not trusted, so the server checks reach itself: a
+ * player can only aim at parts they know about.
+ */
+function checkReach(enc: Encounter, session: Session, action: Action) {
+  const id = 'nodeId' in action ? action.nodeId : undefined;
+  if (id === undefined) return;
+  // The same answer for "hidden" and "does not exist", so probing ids tells a player nothing.
+  if (typeof id !== 'string' || !getNode(enc, id) || !S.nodeState(session, id).discovered) throw new ActionError('No such part');
+  if (action.type === 'useControl' && !S.pathOpen(enc, session, id)) throw new ActionError('You cannot reach that yet');
+}
+
 function applyOne(enc: Encounter, session: Session, rs: Ruleset, action: Action, ctx: ActionContext): Session {
   if (!allowed(ctx.role, action)) throw new ActionError(ctx.role === 'spectator' ? 'Spectators can only watch' : 'Only the GM can do that');
   if (ctx.role === 'hacker' && (!ctx.actor || !session.hackers[ctx.actor])) throw new ActionError('You are not a hacker in this session');
+  if (ctx.role !== 'gm') checkReach(enc, session, action);
   // Picking, forcing or working a puzzle means this lockpicker has started on the lock.
   if (action.type === 'hack' || action.type === 'force' || action.type === 'solvePuzzle') {
     const who = ctx.role === 'gm' ? ((action as { check?: CheckInput }).check?.actor ?? ctx.actor) : ctx.actor;

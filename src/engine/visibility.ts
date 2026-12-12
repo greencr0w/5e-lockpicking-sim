@@ -167,6 +167,16 @@ export type PublicNode = ViewNode;
 
 const DECOY_TEXT = '[file index loaded]';
 
+const DC_IN_TEXT = /\bvs DC \d+/;
+
+/** A log line without its check result: "Bolt holds. 12 vs DC 15, failed by 3." becomes "Bolt holds." */
+export function stripDc(text: string): string {
+  return text
+    .replace(/ ?\(-?\d+ vs DC \d+[^)]*\)/g, '')
+    .replace(/ ?-?\d+ vs DC \d+(?:[,;][^.]*)?\.?/g, '')
+    .trim();
+}
+
 /**
  * Builds what one viewer may see. With gm=false this is the player's copy:
  * passwords, undiscovered nodes, hidden DCs, locked or erased content, decoy
@@ -255,7 +265,11 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
       .filter((l) => gm || !l.gmOnly)
       .map((l) => {
         const { publicText, ...rest } = l;
-        return !gm && secret && publicText ? { ...rest, text: publicText } : rest;
+        if (gm) return rest;
+        if (secret && publicText) return { ...rest, text: publicText };
+        // Check results name the DC ("17 vs DC 15, failed by 2"). With DCs hidden, one roll would give it away.
+        if (!showDcs && DC_IN_TEXT.test(l.text)) return { ...rest, text: publicText ?? stripDc(l.text) };
+        return rest;
       }),
     failures: session.failures,
     failureThreshold: enc.failureThreshold,
