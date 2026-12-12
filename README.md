@@ -37,8 +37,8 @@ The GM designs a lock as a tree of pins, wards, traps and mechanisms. The player
 | 📜 **Sample locks and a tutorial** | A guided first lock with a coach, four sample locks, three demos and a How to play page. |
 | 🃏 **Table extras** | Casing the place before the attempt, a complications deck, a timing bar, listening for tells, edge puzzles and a sliding-tile seal. |
 | 🏆 **Goals and rewards** | Tick any part as a victory goal and attach loot, lore or intel. Players get a victory card when every goal is done. |
-| 🌐 **Online play** | Rooms with a six-letter code; the server enforces who can do what and only ever sends players what they may see. The GM account can be preset from the server settings, and the GM can make player accounts. |
-| 🕯️ **Atmosphere** | Candlelight, draughts, dust and Web Audio sounds made in the browser. All of it can be turned down or off. |
+| 🌐 **Online play** | Rooms with a six-letter code; the server enforces who can do what and only ever sends players what they may see. The GM account can be preset from the server settings, and the GM can make player accounts. Signed-in GMs share locks in a shared template library. Installable as an app. |
+| 🕯️ **Atmosphere** | Candlelight, draughts, dust, a patrol's lantern creeping in from the edge, embers on victory and Web Audio sounds made in the browser. All of it can be turned down or off. |
 
 ## Start here
 
