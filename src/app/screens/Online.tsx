@@ -62,7 +62,7 @@ export function Login({ next }: { next?: string }) {
   const setup = auth.setupNeeded;
   return (
     <Page title={setup ? 'Create the admin account' : 'Sign in'}>
-      {setup && <p className="hint">Nobody has signed up yet. This first account is the admin: it can invite players and reset passwords.</p>}
+      {setup && <p className="hint">Nobody has signed up yet. This first account is the admin: it can make player accounts, invite players and reset passwords.</p>}
       <Err text={error} />
       <form
         className="stack"
@@ -95,7 +95,7 @@ export function Login({ next }: { next?: string }) {
           {setup ? 'Create admin account' : 'Sign in'}
         </button>
       </form>
-      {!setup && <p className="hint">No account? Ask your GM for an invite link.</p>}
+      {!setup && <p className="hint">No account? Ask your GM for your sign-in details or an invite link.</p>}
     </Page>
   );
 }
@@ -170,12 +170,83 @@ export function Join() {
   );
 }
 
+/** A readable random password, for accounts the GM makes ahead of a game. */
+function makePassword(): string {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const s = Array.from(bytes, (b) => chars[b % chars.length]).join('');
+  return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
+}
+
+/** Admin form: make a player account with a password, or set a new password for an existing one. */
+function PasswordForm({
+  submitLabel,
+  withUsername,
+  onSubmit,
+}: {
+  submitLabel: string;
+  withUsername: boolean;
+  onSubmit: (username: string, password: string) => Promise<void>;
+}) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState(makePassword);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="inline-form pw-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          await onSubmit(username.trim(), password);
+          setUsername('');
+          setPassword(makePassword());
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {withUsername && (
+        <input
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="Username"
+          aria-label="Username"
+          autoComplete="off"
+          spellCheck={false}
+          pattern="[A-Za-z0-9_.\-]{2,32}"
+          required
+        />
+      )}
+      {/* Shown in plain text: the GM has to pass it on. */}
+      <input
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        placeholder="Password"
+        aria-label="Password"
+        autoComplete="off"
+        spellCheck={false}
+        minLength={8}
+        required
+      />
+      <button type="button" className="btn" onClick={() => setPassword(makePassword())} title="Make a new random password">
+        Generate
+      </button>
+      <button className="btn btn--primary" disabled={busy}>
+        {submitLabel}
+      </button>
+    </form>
+  );
+}
+
 /** Account page: invite links, admin password resets, open rooms, sign out. */
 export function Account() {
   const auth = useAuth();
   const [invite, setInvite] = useState<string | null>(null);
   const [users, setUsers] = useState<Me[] | null>(null);
   const [reset, setReset] = useState<{ username: string; url: string } | null>(null);
+  const [made, setMade] = useState<{ username: string; password: string; isNew: boolean } | null>(null);
+  const [setPwFor, setSetPwFor] = useState<number | null>(null);
   const [rooms, setRooms] = useState<{ code: string; name: string; updatedAt: number }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const me = auth.me;
@@ -235,24 +306,76 @@ export function Account() {
       {users && (
         <>
           <h2>Users (admin)</h2>
+          <h3>Make a player account</h3>
+          <p className="hint">Set up accounts before the game and hand out the username and password, so players can sign in without an invite link.</p>
+          <PasswordForm
+            submitLabel="Create account"
+            withUsername
+            onSubmit={async (username, password) => {
+              try {
+                setError(null);
+                const user = await api.createUser(username, password);
+                setUsers((us) => [...(us ?? []), user].sort((x, y) => x.username.localeCompare(y.username)));
+                setMade({ username: user.username, password, isNew: true });
+              } catch (e) {
+                setError((e as Error).message);
+                throw e;
+              }
+            }}
+          />
+          {made && (
+            <>
+              <p className="hint">
+                {made.isNew ? 'Account made.' : 'Password changed; their old sign-ins have ended.'} Give these to {made.username}. The password isn't shown again.
+              </p>
+              <CopyLink url={`Username: ${made.username}  Password: ${made.password}`} label="Sign-in details" />
+            </>
+          )}
           <ul className="list">
             {users.map((u) => (
               <li key={u.id}>
                 <span>
                   {u.username} {u.role === 'admin' && <span className="hint">(admin)</span>}
                 </span>
-                <button
-                  className="btn"
-                  onClick={async () => {
-                    try {
-                      setReset({ username: u.username, url: linkFor(`invite/${await api.resetLink(u.id)}`) });
-                    } catch (e) {
-                      setError((e as Error).message);
-                    }
-                  }}
-                >
-                  Password reset link
-                </button>
+                <span className="btn-row">
+                  <button className="btn" onClick={() => setSetPwFor(setPwFor === u.id ? null : u.id)} aria-expanded={setPwFor === u.id}>
+                    Set password
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      try {
+                        setReset({ username: u.username, url: linkFor(`invite/${await api.resetLink(u.id)}`) });
+                      } catch (e) {
+                        setError((e as Error).message);
+                      }
+                    }}
+                  >
+                    Password reset link
+                  </button>
+                </span>
+                {setPwFor === u.id && (
+                  <PasswordForm
+                    submitLabel="Save password"
+                    withUsername={false}
+                    onSubmit={async (_, password) => {
+                      try {
+                        setError(null);
+                        await api.setUserPassword(u.id, password);
+                        setSetPwFor(null);
+                        if (u.id === me.id) {
+                          await signOut();
+                          go('login');
+                          return;
+                        }
+                        setMade({ username: u.username, password, isNew: false });
+                      } catch (e) {
+                        setError((e as Error).message);
+                        throw e;
+                      }
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>

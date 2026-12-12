@@ -60,7 +60,7 @@ docker run -d --name lockpick -p 8081:8080 -v lockpick-data:/data \
   -e COOKIE_SECURE=false ghcr.io/greencr0w/5e-lockpicking-sim
 ```
 
-Open http://localhost:8081 and press **Demo lock** for a ready-made strongroom to try. Choose **Sign in** to set up online play: the first account becomes the admin. (`COOKIE_SECURE=false` is only for plain http; leave it out behind an https proxy.)
+Open http://localhost:8081 and press **Demo lock** for a ready-made strongroom to try. Choose **Sign in** to set up online play: the first account becomes the admin, unless you preset the GM account with `GM_USERNAME` and `GM_PASSWORD` (see [deploy/README.md](deploy/README.md#gm-account-and-player-accounts)). (`COOKIE_SECURE=false` is only for plain http; leave it out behind an https proxy.)
 
 ### Komodo or docker compose
 

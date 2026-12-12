@@ -11,6 +11,17 @@ services:
     image: ghcr.io/greencr0w/5e-lockpicking-sim:${LOCKPICK_TAG:-latest}
     container_name: lockpick
     restart: unless-stopped
+    environment:
+      # Optional preset GM account, read from .env (see .env.example).
+      # Unset means the first person to sign in becomes the admin.
+      GM_USERNAME: ${GM_USERNAME:-}
+      GM_PASSWORD: ${GM_PASSWORD:-}
+      GM_PASSWORD_HASH: ${GM_PASSWORD_HASH:-}
+      # To keep the password in a Docker secret instead, drop GM_PASSWORD above,
+      # set GM_PASSWORD_FILE: /run/secrets/gm_password, and uncomment the two
+      # secrets blocks below.
+    # secrets:
+    #   - gm_password
     volumes:
       - lockpick-data:/data
     networks:
@@ -18,6 +29,10 @@ services:
 
 volumes:
   lockpick-data:
+
+# secrets:
+#   gm_password:
+#     file: ./gm_password.txt
 
 networks:
   swag:

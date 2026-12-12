@@ -14,7 +14,11 @@ It can run side by side with Genesis Terminal: the container is called `lockpick
 1. In Komodo, **Stacks**, **New Stack**, choose the server, and set the mode to **UI Defined**.
 2. Paste the compose file below (it is also in [`komodo-stack.yml`](komodo-stack.yml)).
 3. **Save**, then **Deploy**. ("Config Missing" means it wasn't saved yet.)
-4. Open `http://<server address>:8081`, choose **Sign in**, and create the admin account straight away: the first account made becomes the admin.
+4. Open `http://<server address>:8081`, choose **Sign in**, and create the admin account straight away: the first account made becomes the admin. To preset the GM account instead, put these lines in the stack's **Environment** box before deploying (see **GM account and player accounts** below):
+   ```
+   GM_USERNAME=gm
+   GM_PASSWORD='change me please'
+   ```
 
 ```yaml
 services:
@@ -26,6 +30,9 @@ services:
       - "8081:8080"
     environment:
       COOKIE_SECURE: "false"
+      GM_USERNAME: ${GM_USERNAME:-}
+      GM_PASSWORD: ${GM_PASSWORD:-}
+      GM_PASSWORD_HASH: ${GM_PASSWORD_HASH:-}
     volumes:
       - lockpick-data:/data
 
@@ -50,7 +57,7 @@ volumes:
    Edit `.env` and set `SWAG_NETWORK` to the network from step 1.
 3. **Pull and start.** `docker compose pull && docker compose up -d`
 4. **Point SWAG at it.** Download [`lockpick.subdomain.conf.sample`](lockpick.subdomain.conf.sample) to SWAG's `/config/nginx/proxy-confs/lockpick.subdomain.conf`, set `server_name` to your subdomain, add the subdomain to SWAG's certificate (`SUBDOMAINS` setting) and to Cloudflare DNS, then `docker restart swag`.
-5. **Create the admin account** as above, then check `docker inspect --format '{{.State.Health.Status}}' lockpick` says `healthy`.
+5. **Create the admin account** as above (or set `GM_USERNAME` and `GM_PASSWORD` in `.env`), then check `docker inspect --format '{{.State.Health.Status}}' lockpick` says `healthy`.
 
 **Updating:** in the same folder, `docker compose pull && docker compose up -d`. Run `docker image prune` now and then to remove old images.
 
@@ -93,7 +100,24 @@ The build runs the test suite first and stops if a test fails.
 
 The database (`eghs.db`) is on the data volume. The server writes a nightly copy to `backups/` on the same volume and keeps 7. Copy that folder off the machine now and then, for example `docker cp lockpick:/data/backups ./lockpick-backups`.
 
-If a player forgets their password, the admin opens their account page, picks the user and sends them the reset link. Deleting `eghs.db` removes every account, so restore a backup instead if the admin is locked out.
+If a player forgets their password, the admin opens their account page and either sets a new one (**Set password**) or sends them a reset link. If the admin is locked out, set `GM_USERNAME` (their username) and a new `GM_PASSWORD` and redeploy. Deleting `eghs.db` removes every account, so restore a backup rather than do that.
+
+## GM account and player accounts
+
+Set these in `.env`, the Komodo stack's **Environment** box, or the container's environment, and the server makes that account an admin on every start:
+
+| Variable | What it does |
+| --- | --- |
+| `GM_USERNAME` | The GM's username. Leave it unset to keep the "first sign-in becomes admin" behaviour. |
+| `GM_PASSWORD` | The GM's password (8+ characters). In `.env`, wrap it in single quotes if it contains `$`, `#` or spaces. |
+| `GM_PASSWORD_HASH` | Instead of `GM_PASSWORD`: a hash, so the plain password isn't stored on the server. In `.env`, wrap it in single quotes. |
+| `GM_USERNAME_FILE`, `GM_PASSWORD_FILE`, `GM_PASSWORD_HASH_FILE` | Read the value from a file instead, for Docker secrets (see the comments in `docker-compose.yml`). |
+
+To make a hash: `docker run --rm -it ghcr.io/greencr0w/5e-lockpicking-sim node server/dist/server.mjs hash-password`, type the password and press Enter, then copy the line it prints. (From a source checkout: `npm run build:server && node server/dist/server.mjs hash-password`.)
+
+How it treats an existing database: if the username doesn't exist yet it is created as an admin, alongside any admin you already have. If it exists, it is made an admin, and if its password differs from the one configured, the password is replaced and its old sign-ins end. The environment always wins, so change the GM's password there rather than in the app. Remove the variables to stop managing the account; it keeps its last password. If a setting is wrong (say, a username with no password), the container stops and the log says why: `docker logs lockpick`.
+
+**Player accounts with passwords:** on the account page, the admin can make a player account with a password under **Make a player account** (there's a **Generate** button for a random one) and hand out the username and password before the game. **Set password** next to a user replaces their password and signs them out everywhere. Invite links still work as before.
 
 ## Troubleshooting
 

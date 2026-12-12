@@ -45,6 +45,8 @@ export const api = {
   register: (token: string, username: string, password: string) =>
     call<{ user: Me }>('POST', 'register', { token, username, password }).then((r) => r.user),
   users: () => call<{ users: Me[] }>('GET', 'users').then((r) => r.users),
+  createUser: (username: string, password: string) => call<{ user: Me }>('POST', 'users', { username, password }).then((r) => r.user),
+  setUserPassword: (userId: number, password: string) => call('POST', `users/${userId}/password`, { password }),
   resetLink: (userId: number) => call<{ token: string }>('POST', `users/${userId}/reset`, {}).then((r) => r.token),
   encounters: () => call<{ encounters: unknown[] }>('GET', 'encounters').then((r) => r.encounters),
   putEncounter: (enc: Encounter, snapshot = false) => call('PUT', `encounters/${encodeURIComponent(enc.id)}`, { encounter: enc, snapshot }),

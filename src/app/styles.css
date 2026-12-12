@@ -122,6 +122,8 @@ pre.file {
 .prose p { line-height: 1.5; }
 .list { list-style: none; padding: 0; margin: 0.5rem 0; }
 .list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+.list li:has(> .inline-form) { flex-wrap: wrap; }
+.list li > .inline-form { flex-basis: 100%; }
 .list--cards li { padding: 0.8rem; border: 1px solid var(--line); margin-bottom: 0.6rem; flex-wrap: wrap; background: var(--plate); border-radius: 3px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); }
 
 .icon { display: inline-flex; width: 1.2em; height: 1.2em; vertical-align: middle; }
@@ -228,6 +230,7 @@ details.panel summary { cursor: pointer; font-family: var(--mono); font-weight: 
 /* Online play */
 .library.narrow { max-width: 40rem; }
 .library.narrow form { display: grid; gap: 0.5rem; margin: 0.75rem 0; }
+.library.narrow form.pw-form { display: flex; margin: 0.4rem 0; }
 .library.narrow table { width: 100%; border-collapse: collapse; }
 .library.narrow td, .library.narrow th { text-align: left; padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--line, #234); }
 
