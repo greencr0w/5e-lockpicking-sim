@@ -8,6 +8,18 @@ export interface Me {
   role: 'admin' | 'user';
 }
 
+/** A lock someone shared to this server's template library. */
+export interface SharedTemplate {
+  id: string;
+  name: string;
+  description: string;
+  rulesetId: string;
+  nodeCount: number;
+  createdAt: string;
+  author: string;
+  mine: boolean;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -51,9 +63,14 @@ export const api = {
   encounters: () => call<{ encounters: unknown[] }>('GET', 'encounters').then((r) => r.encounters),
   putEncounter: (enc: Encounter, snapshot = false) => call('PUT', `encounters/${encodeURIComponent(enc.id)}`, { encounter: enc, snapshot }),
   deleteEncounter: (id: string) => call('DELETE', `encounters/${encodeURIComponent(id)}`),
-  rooms: () => call<{ rooms: { code: string; name: string; updatedAt: number }[] }>('GET', 'rooms').then((r) => r.rooms),
+  rooms: () => call<{ rooms: { code: string; name: string; encounterId?: string; updatedAt: number }[] }>('GET', 'rooms').then((r) => r.rooms),
   createRoom: (encounter: Encounter, session: Session | null) => call<{ code: string }>('POST', 'rooms', { encounter, session }).then((r) => r.code),
   closeRoom: (code: string) => call('DELETE', `rooms/${encodeURIComponent(code)}`),
+  templates: () => call<{ templates: SharedTemplate[] }>('GET', 'templates').then((r) => r.templates),
+  template: (id: string) => call<{ encounter: unknown }>('GET', `templates/${encodeURIComponent(id)}`).then((r) => r.encounter),
+  shareTemplate: (encounter: Encounter, name: string, description: string) =>
+    call<{ id: string }>('POST', 'templates', { encounter, name, description }).then((r) => r.id),
+  deleteTemplate: (id: string) => call('DELETE', `templates/${encodeURIComponent(id)}`),
 };
 
 export const linkFor = (hash: string) => `${window.location.origin}${window.location.pathname}#/${hash}`;

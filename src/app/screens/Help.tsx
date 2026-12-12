@@ -64,6 +64,10 @@ export function Help() {
             you press <strong>Start the attempt</strong>, a complications deck, a timing bar on picks, listening for tells, and puzzles that give
             advantage. Minigames only ever give an edge; the d20 still decides.
           </li>
+          <li>
+            <strong>Install it.</strong> In Chrome or Edge use "Install app" in the address bar; on an iPhone or iPad use Share, then "Add to Home Screen".
+            Table mode then works without an internet connection.
+          </li>
         </ol>
 
         {auth.server ? (

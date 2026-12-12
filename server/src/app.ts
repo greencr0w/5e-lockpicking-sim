@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -38,7 +39,12 @@ export interface Config {
 const MAX_BODY = 2 * 1024 * 1024;
 const VERSIONS_KEPT = 10;
 const VERSION_GAP_MS = 5 * 60 * 1000;
-const COOKIE = 'eghs_session';
+// Cookies ignore ports: a name of its own keeps sign-ins apart from Genesis Terminal
+// and the dungeon puzzle tool when they run on the same host.
+const COOKIE = 'lock_session';
+/** Messages per WebSocket: a burst of this many, refilled at WS_RATE per second. */
+export const WS_BURST = 30;
+export const WS_RATE = 10;
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -281,6 +287,64 @@ export function createApp(db: DB, config: Config): { server: Server; rooms: Room
       }
     }
 
+    // Shared template library: anyone signed in on this server can publish a lock or chamber as a template and use others'.
+    if (a === 'templates') {
+      const u = needUser(req);
+      if (m === 'GET' && !b) {
+        const rows = db
+          .prepare(
+            'SELECT t.id, t.name, t.description, t.ruleset_id, t.node_count, t.created_at, t.owner_id, u.username FROM templates t JOIN users u ON u.id = t.owner_id ORDER BY t.created_at DESC',
+          )
+          .all() as { id: string; name: string; description: string; ruleset_id: string; node_count: number; created_at: number; owner_id: number; username: string }[];
+        return json(res, 200, {
+          templates: rows.map((r) => ({
+            id: r.id,
+            name: r.name,
+            description: r.description,
+            rulesetId: r.ruleset_id,
+            nodeCount: r.node_count,
+            createdAt: new Date(r.created_at).toISOString(),
+            author: r.username,
+            mine: r.owner_id === u.id,
+          })),
+        });
+      }
+      if (m === 'POST' && !b) {
+        const body = await readJson(req);
+        const enc = readEncounter(body.encounter);
+        const rs = findRuleset(enc.ruleset.id, enc.ruleset.version);
+        if (!rs) throw new HttpError(400, 'Those rules are not installed on the server');
+        const problems = validateGraph(enc, rs);
+        if (problems.length) throw new HttpError(400, problems.join('; '));
+        const name = (typeof body.name === 'string' && body.name.trim() ? body.name.trim() : enc.name).slice(0, 80);
+        const description = (typeof body.description === 'string' ? body.description.trim() : '').slice(0, 1000);
+        const count = (db.prepare('SELECT COUNT(*) AS n FROM templates WHERE owner_id = ?').get(u.id) as { n: number }).n;
+        if (count >= 100) throw new HttpError(400, 'You have shared 100 templates. Delete some first.');
+        const id = `tpl_${randomBytes(9).toString('base64url')}`;
+        db.prepare('INSERT INTO templates (id, owner_id, name, description, ruleset_id, node_count, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+          id,
+          u.id,
+          name,
+          description,
+          enc.ruleset.id,
+          enc.nodes.length,
+          JSON.stringify({ ...enc, name }),
+          Date.now(),
+        );
+        return json(res, 200, { id });
+      }
+      if (b) {
+        const row = db.prepare('SELECT owner_id, data FROM templates WHERE id = ?').get(b) as { owner_id: number; data: string } | undefined;
+        if (!row) throw new HttpError(404, 'That template has been deleted');
+        if (m === 'GET') return json(res, 200, { encounter: JSON.parse(row.data) });
+        if (m === 'DELETE') {
+          if (row.owner_id !== u.id && u.role !== 'admin') throw new HttpError(403, 'Only its author or the admin can delete a template');
+          db.prepare('DELETE FROM templates WHERE id = ?').run(b);
+          return json(res, 200, { ok: true });
+        }
+      }
+    }
+
     if (a === 'rooms') {
       const u = needUser(req);
       if (m === 'GET' && !b) return json(res, 200, { rooms: rooms.listFor(u.id) });
@@ -308,6 +372,7 @@ export function createApp(db: DB, config: Config): { server: Server; rooms: Room
     res.writeHead(200, {
       'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
       'Cache-Control': pathname.startsWith('/assets/') && info?.isFile() ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ...(pathname === '/sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
       ...SECURITY_HEADERS,
     });
     res.end(body);
@@ -364,10 +429,19 @@ export function createApp(db: DB, config: Config): { server: Server; rooms: Room
         ws.ping();
       }, 30000);
       ws.on('close', () => clearInterval(ping));
+      // Every action re-sends the room to everyone, so a flooding client would slow the whole table.
+      const bucket = { tokens: WS_BURST, at: Date.now() };
       ws.on('message', (raw) => {
+        const t = Date.now();
+        bucket.tokens = Math.min(WS_BURST, bucket.tokens + ((t - bucket.at) / 1000) * WS_RATE);
+        bucket.at = t;
+        if (bucket.tokens < 1) return send(ws, { t: 'error', message: 'Too many messages. Slow down.' });
+        bucket.tokens -= 1;
         let msg: { t?: string; code?: string; action?: Action; actor?: string; cmd?: RoomCommand; id?: number };
         try {
           msg = JSON.parse(String(raw));
+          // "null" or "7" is valid JSON; reading .id off it threw outside any catch and stopped the server.
+          if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) throw new Error();
         } catch {
           return send(ws, { t: 'error', message: 'Bad message' });
         }

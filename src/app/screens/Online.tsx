@@ -402,7 +402,7 @@ export function Account() {
   );
 }
 
-/** "Play online" on the GM's Run screen: copies this network and session to a new room. */
+/** "Play online" on the GM's Run screen: reopens this lock's room, or copies the lock and session to a new one. */
 export function GoOnline({ encounter }: { encounter: Encounter }) {
   const auth = useAuth();
   const [busy, setBusy] = useState(false);
@@ -420,7 +420,9 @@ export function GoOnline({ encounter }: { encounter: Encounter }) {
       onClick={async () => {
         setBusy(true);
         try {
-          const code = await api.createRoom(encounter, loadSession(encounter));
+          // Reopen this lock's room if one is already open, so players keep the same code.
+          const open = (await api.rooms().catch(() => [])).find((r) => r.encounterId === encounter.id);
+          const code = open?.code ?? (await api.createRoom(encounter, loadSession(encounter)));
           go(`room/${code}`);
         } catch (e) {
           window.alert((e as Error).message);

@@ -4,6 +4,7 @@ import type { Encounter, NetNode, NodePatch, Ruleset, TrapTrigger } from '../../
 import { Icon, iconFor } from '../icons';
 import { PuzzleEditor } from './PuzzleEditor';
 import { WardEditor } from './WardEditor';
+import { ShareTemplate } from './SharedTemplates';
 import { GoalSettings, NodeGoal } from './ObjectiveEditor';
 import { CATEGORY_LABEL, TYPE_LABEL } from '../labels';
 
@@ -366,6 +367,7 @@ export function EncounterSettings({
       </label>
       <GoalSettings encounter={encounter} onChange={onChange} />
       <ExtrasSettings encounter={encounter} onChange={onChange} />
+      <ShareTemplate encounter={encounter} noun="lock" />
       <p className="hint">Select a part to edit it. Drag from a part's bottom dot to another part's top dot to hang it behind that part.</p>
     </div>
   );

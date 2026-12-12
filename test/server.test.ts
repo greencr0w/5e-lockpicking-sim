@@ -86,6 +86,21 @@ describe('online play server', () => {
     expect((await call('/api/encounters', undefined, p1)).data.encounters).toEqual([]);
   });
 
+  it('shares templates with everyone signed in; only the author or admin can unshare', async () => {
+    expect((await call('/api/templates')).status).toBe(401);
+    const id = (await call('/api/templates', { encounter: enc, name: 'Shared net', description: 'For testing' }, p1)).data.id as string;
+    expect(id).toMatch(/^tpl_/);
+    const list = (await call('/api/templates', undefined, p2)).data.templates as { id: string; author: string; mine: boolean }[];
+    expect(list).toContainEqual(expect.objectContaining({ id, author: 'p1', mine: false }));
+    const got = (await call(`/api/templates/${id}`, undefined, p2)).data.encounter as { name: string; nodes: unknown[] };
+    expect(got.name).toBe('Shared net');
+    expect(got.nodes.length).toBe(enc.nodes.length);
+    expect((await call(`/api/templates/${id}`, undefined, p2, 'DELETE')).status).toBe(403);
+    expect((await call(`/api/templates/${id}`, undefined, gm, 'DELETE')).status).toBe(200);
+    expect((await call(`/api/templates/${id}`, undefined, p1)).status).toBe(404);
+    expect((await call('/api/templates', { encounter: { nodes: 'bad' } }, p1)).status).toBe(400);
+  });
+
   it('runs a room: GM hands out a role, spectators see no secrets and cannot act', async () => {
     code = (await call('/api/rooms', { encounter: enc }, gm)).data.code as string;
     expect(code).toMatch(/^[A-Z2-9]{6}$/);
