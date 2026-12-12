@@ -183,8 +183,6 @@ Beta. Wards and arcane checks, sample locks with a tutorial, table extras and pr
 
 This repository started as a copy of [greencr0w/sfhs-public](https://github.com/greencr0w/sfhs-public) (Genesis Terminal), which is itself based on Liam Harland's Starfinder Hacking Simulator. The engine in `src/engine` is kept close to that repo so fixes can be ported; its tests still run against the Esper Genesis ruleset, kept as a test fixture in `test/fixtures/`. More build notes are in [docs/HACKING-SIM-README.md](docs/HACKING-SIM-README.md).
 
-**Waiting to merge:** [PR #11](https://github.com/greencr0w/5e-lockpicking-sim/pull/11) fixes a server crash from a malformed message, brings over Genesis Terminal's cheat-proofing (rate limits, players can only aim at parts they've found), gives the lock sim its own sign-in cookie so it no longer signs you out of Genesis Terminal on the same host, makes it installable as an app, adds a shared template library, a patrol lantern and victory embers. Those are not in the image yet.
-
 ## Licence
 
 CC BY-SA 4.0, inherited from the projects above. See [LICENSE](LICENSE). Icons from [game-icons.net](https://game-icons.net) (CC BY 3.0); artists listed in [src/app/icons/CREDITS.txt](src/app/icons/CREDITS.txt).
