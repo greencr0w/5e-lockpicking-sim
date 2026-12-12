@@ -1,5 +1,6 @@
 import { ENCOUNTER_FORMAT_VERSION, validateGraph } from './encounter';
 import { readPuzzle } from './puzzle';
+import { readWard } from './arcana';
 import { NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
 import type { Encounter, NetNode, NodeType, Objective, Reward, TrapTrigger } from './types';
 
@@ -127,6 +128,7 @@ function readNode(raw: unknown, i: number): NetNode {
     ...(Array.isArray(raw.requires) ? { requires: raw.requires.map((g, j) => str(g, `${at} requires ${j + 1}`)) } : {}),
     ...(raw.magical === true ? { magical: true } : {}),
     ...(readPuzzle(raw.puzzle) ? { puzzle: readPuzzle(raw.puzzle) } : {}),
+    ...(readWard(raw.ward) ? { ward: readWard(raw.ward) } : {}),
     position: { x: num(pos.x ?? 0, `${at} x`), y: num(pos.y ?? 0, `${at} y`) },
     parentId: raw.parentId == null ? null : str(raw.parentId, `${at} parentId`),
   };
