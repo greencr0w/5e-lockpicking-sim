@@ -742,3 +742,11 @@ body:has(.atmo--gust) .vigil__halo { animation: vigil-halo 0.35s ease-in-out 4; 
 .prose li { margin: 0.25rem 0; line-height: 1.5; }
 .prose dt { font-family: var(--mono); margin-top: 0.7rem; color: var(--torch); }
 .prose dd { margin: 0.2rem 0 0.3rem 1rem; color: var(--dim); line-height: 1.5; }
+/* Wards (arcana.ts): seals, glyphs and veils. */
+.chip--arcane { color: var(--verdigris); border-color: #2f5a52; font-size: 0.72rem; }
+.ward__line { margin: 0.3rem 0; font-family: var(--chronicle); color: var(--ink); }
+.ward__line--live { text-shadow: 0 0 6px rgba(111, 168, 156, 0.35); }
+.ward__gm { border-left: 2px solid #2f5a52; padding-left: 0.5rem; margin: 0.3rem 0; }
+.lockcraft--arcane summary { color: var(--verdigris); }
+.lockcraft--arcane summary::before { content: '✶'; }
+.ward-edit legend { color: var(--verdigris); }

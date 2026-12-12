@@ -48,6 +48,14 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     done: (v) => logged(v, 'traps-found', 'traps-none', 'passive-spot') || !!byName(v, P.needle)?.gm?.discovered || open(v, P.pin),
   },
   {
+    title: 'Deal with a ward',
+    body: `The note says "${P.bolt}" carries an Alarm spell that rings when it opens. Press "Detect Magic" in the toolbar to sense it, select the bolt, and under "Arcane" either speak the word from the note, cast Dispel Magic, or study and unravel it by hand.`,
+    done: (v) => {
+      const w = byName(v, P.bolt)?.ward;
+      return !!w && (w.ended || w.suppressed || w.fired);
+    },
+  },
+  {
     title: 'Draw the bolt',
     body: `Pick "${P.pin}", then select "${P.bolt}" and pick it. The bolt needs the dial and the pin first. The goal on the right ticks off, and everyone sees the victory card and what they won.`,
     done: (v) => !!v.complete,

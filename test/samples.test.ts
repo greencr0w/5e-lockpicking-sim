@@ -70,9 +70,14 @@ describe('tutorial', () => {
     act({ type: 'searchTraps', nodeId: id(TUTORIAL_PARTS.pin), check: t(15) });
     expect(s.nodes[id(TUTORIAL_PARTS.needle)]?.discovered).toBe(true);
     expect(step()).toBe(6);
+    act({ type: 'detectMagic' });
+    act({ type: 'wardWord', nodeId: id(TUTORIAL_PARTS.bolt), text: 'tam' });
+    expect(step()).toBe(7);
     act({ type: 'hack', nodeId: id(TUTORIAL_PARTS.pin), check: t(15) });
     act({ type: 'hack', nodeId: id(TUTORIAL_PARTS.bolt), check: t(15) });
     expect(s.complete).toBeTruthy();
+    // The Alarm was quieted, so it did not ring.
+    expect(s.nodes[id(TUTORIAL_PARTS.bolt)]?.ward?.fired).toBeFalsy();
     expect(step()).toBe(TUTORIAL_STEPS.length - 1);
   });
 
@@ -87,5 +92,11 @@ describe('tutorial', () => {
     s = applyAction(enc, s, rs, { type: 'searchTraps', nodeId: id(TUTORIAL_PARTS.pin), check: t(15) }, gm);
     // Skipped to "Search for traps" without setting up the picker: the search still counts.
     expect(tutorialIndex(buildView(enc, s, rs, { gm: true }), null, 5)).toBe(6);
+  });
+
+  it('counts a dispelled ward too', () => {
+    let s = startSession(enc, rs);
+    s = applyAction(enc, s, rs, { type: 'dispel', nodeId: id(TUTORIAL_PARTS.bolt), slot: 3 }, gm);
+    expect(TUTORIAL_STEPS[6]!.done(buildView(enc, s, rs, { gm: true }), null)).toBe(true);
   });
 });

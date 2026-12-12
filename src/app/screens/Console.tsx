@@ -3,6 +3,8 @@ import { play, playFor } from '../sound';
 import { fxFor, trigger } from '../fx';
 import { PUZZLE_KINDS, TOOL_QUALITY, isCountermeasure, pickBonus } from '../../engine';
 import type { Action, CheckInput, HackerState, Ruleset, ThreatAction, View, ViewCountdown, ViewNode, ViewObjective } from '../../engine';
+import { WardPanel } from '../components/WardPanel';
+import type { WardActions } from '../components/WardPanel';
 import { CheckForm, SecretRolls } from '../components/HackPanel';
 import { NetworkMap } from '../components/NetworkMap';
 import type { MapItem } from '../components/NetworkMap';
@@ -29,6 +31,7 @@ const BLOCK_TEXT: Record<string, string> = {
   disconnected: 'This picker has stepped away from the lock.',
   patrol: 'A patrol cannot be picked. Distract it from the patrol panel at the top.',
   threat: 'A guardian. It only matters if it wakes.',
+  warded: 'A magical seal bars this part. Quiet it, dispel it, or speak its word (see Arcane below).',
 };
 
 /** How much noise the party has made, as a row of notches that fill toward the watch. */
@@ -156,6 +159,7 @@ export function Console({
     if (n.gm?.fired && !n.threat?.hostile) tags.push('SPRUNG');
     if (n.gm && isCountermeasure(n.type) && (n.gm.disarmed || !n.gm.armed)) tags.push('OFF');
     if (n.gm?.membersOnly) tags.push('ARCANE');
+    if (n.ward && !n.ward.ended) tags.push(n.ward.suppressed ? 'WARD QUIET' : n.ward.kind ? n.ward.kind.toUpperCase() : 'AURA');
     return {
       id: n.id,
       type: n.type,
@@ -215,7 +219,7 @@ export function Console({
         {canAct && (
           <button
             className="btn"
-            title="Reveals Arcane Locks and every part marked magical"
+            title="Reveals Arcane Locks, wards and every part marked magical: glyphs are located and illusions seen through"
             onClick={() => {
               act({ type: 'detectMagic' });
               if (prefs.sound) play('magic');
@@ -327,7 +331,12 @@ export function Console({
                   searchTraps: check((c) => ({ type: 'searchTraps', nodeId: node.id, check: c })),
                   force: check((c) => ({ type: 'force', nodeId: node.id, check: c })),
                   knock: () => act({ type: 'knock', nodeId: node.id }),
-                  dispel: () => act({ type: 'dispel', nodeId: node.id }),
+                  ward: {
+                    check: (purpose) => check((c) => ({ type: 'wardCheck', nodeId: node.id, purpose, check: c })),
+                    word: (text) => act({ type: 'wardWord', nodeId: node.id, text }),
+                    dispel: (slot, c) => act({ type: 'dispel', nodeId: node.id, slot, ...(c ? { check: c } : {}) }),
+                    gm: (patch) => act({ type: 'gmWard', nodeId: node.id, patch }),
+                  },
                   gmUnlock: (unlocked) => act({ type: 'gmUnlock', nodeId: node.id, unlocked }),
                   gmDiscover: (discovered) => act({ type: 'gmDiscover', nodeId: node.id, discovered }),
                   gmFire: () => act({ type: 'gmFire', nodeId: node.id }),
@@ -735,7 +744,7 @@ interface NodeActions {
   searchTraps(c: CheckInput): void;
   force(c: CheckInput): void;
   knock(): void;
-  dispel(): void;
+  ward: WardActions;
   solve(answer: unknown): void;
   gmUnlock(u: boolean): void;
   gmDiscover(d: boolean): void;
@@ -850,41 +859,17 @@ function NodePanel({
             <CheckForm ruleset={ruleset} title={`Force ${node.name}`} check="Strength (Athletics)" dc={node.dc} onSubmit={act.force} feedback={hacker?.feedback} />
           </details>
           <details>
-            <summary>Use a key or command word</summary>
-            <form
-              className="inline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const pw = new FormData(e.currentTarget).get('pw') as string;
-                act.password(pw);
-                e.currentTarget.reset();
-              }}
-            >
-              <input name="pw" placeholder="Key or word" aria-label="Key or command word" autoComplete="off" />
-              <button className="btn">Try</button>
-            </form>
-          </details>
-          <details>
             <summary>Cast a spell</summary>
             <div className="btn-row">
               <button className="btn" title="Opens this part outright, or suppresses an Arcane Lock. Heard 300 feet away." onClick={act.knock}>
                 Knock (loud)
               </button>
-              {node.type === 'security' && (
-                <button className="btn" title="Ends the Arcane Lock" onClick={act.dispel}>
-                  Dispel Magic
-                </button>
-              )}
-            </div>
+</div>
           </details>
         </div>
       )}
-      {canAct && isCountermeasure(node.type) && node.type !== 'trace' && !node.unlocked && !node.erased && !node.gm?.disarmed && (
-        <div className="btn-row">
-          <button className="btn" title="Ends a magical trap such as a glyph. Mundane traps are unaffected." onClick={act.dispel}>
-            Cast Dispel Magic
-          </button>
-        </div>
+      {node.type !== 'threat' && !node.erased && !node.destroyed && (canAct || node.ward) && (
+        <WardPanel ward={node.ward} ruleset={ruleset} canAct={canAct} gm={gm} nodeName={node.name} act={act.ward} />
       )}
 
       {!node.unlocked && !node.hackable && !node.rootOpenable && !node.erased && !node.destroyed && node.type !== 'threat' && (

@@ -100,15 +100,15 @@ export const TEMPLATES: Template[] = [
     id: 'tutorial',
     name: TUTORIAL_NAME,
     tutorial: true,
-    description: 'A small, forgiving lock with step-by-step help on the run screen: your picker, a patrol, a pin, a note, a dial, a hidden trap and the bolt. Start here.',
-    shows: ['Dex and proficiency', 'Patrol', 'Puzzle', 'Search for traps', 'Victory goal'],
+    description: 'A small, forgiving lock with step-by-step help on the run screen: your picker, a patrol, a pin, a note, a dial, a hidden trap, a magical ward and the bolt. Start here.',
+    shows: ['Dex and proficiency', 'Patrol', 'Puzzle', 'Search for traps', 'Ward', 'Victory goal'],
     face: { name: 'Practice Door', x: 480, content: 'A stout training door in the back room of the Lockwrights\' Hall. Nothing behind it can hurt you much.' },
     showDcsToPlayers: true,
     settings: { traceRounds: 20, distractRounds: 3, partyLevel: 1, noiseLimit: 12 },
     specs: [
       ['patrol', 'trace', 'entry', 0, 160, { name: P.patrol, tier: 1, variant: 'lockout', content: 'Old Tam walks the corridor now and then. He is easily talked into a cup of tea.' }],
       ['latch', 'directory', 'entry', 240, 160, { name: P.latch, tier: 0, content: 'A simple latch. A knife blade would lift it.' }],
-      ['note', 'data', 'latch', 240, 320, { name: P.note, locked: false, content: 'Dial: 12, then 30, then 7.\n(Turn the dial to each number in turn, then try it.)' }],
+      ['note', 'data', 'latch', 240, 320, { name: P.note, locked: false, content: 'Dial: 12, then 30, then 7.\n(Turn the dial to each number in turn, then try it.)\nThe bolt has an Alarm on it. It answers to "Tam".' }],
       [
         'dial',
         'firewall',
@@ -123,7 +123,20 @@ export const TEMPLATES: Template[] = [
       ],
       ['pin', 'directory', 'entry', 720, 160, { name: P.pin, tier: 1, content: 'The last pin before the bolt. Something glints in the keyhole.' }],
       ['needle', 'feedback', 'entry', 880, 320, { name: P.needle, tier: 1, guardKeys: ['pin'], trigger: 'fail5', content: 'A blunted practice needle on a spring. It stings, nothing worse.' }],
-      ['bolt', 'root', 'entry', 480, 320, { name: P.bolt, tier: 1, requiresKeys: ['dial', 'pin'], content: 'The bolt slides back. The door swings open.' }],
+      [
+        'bolt',
+        'root',
+        'entry',
+        480,
+        320,
+        {
+          name: P.bolt,
+          tier: 1,
+          requiresKeys: ['dial', 'pin'],
+          content: 'The bolt slides back. The door swings open.',
+          ward: { kind: 'glyph', power: 'alarm', name: 'Alarm', level: 1, dc: 10, effect: 'alarm', school: 'abjuration', password: 'Tam', note: 'A practice Alarm. If it goes off, Old Tam comes running.' },
+        },
+      ],
     ],
     objectives: [
       [
@@ -230,12 +243,12 @@ export const TEMPLATES: Template[] = [
     id: 'reliquary',
     name: 'Sample: The Reliquary of Saint Aldra',
     description:
-      'A shrine box sealed by an Arcane Lock and five arcane puzzles: runes, rings, a riddle, a sigil and elemental keys. A glyph waits for a bad trace, and the box whispers to anyone who fails it.',
-    shows: ['Arcane Lock', 'Rune sequence', 'Rotating rings', 'Command word', 'Sigil', 'Elemental keys', 'Glyph', 'Curse'],
+      'A shrine box sealed by an Arcane Lock and five arcane puzzles: runes, rings, a riddle, a sigil and elemental keys. Wards guard it too: a Glyph of Warding, a Magic Mouth and an illusion over a secret. The box whispers to anyone who fails it.',
+    shows: ['Arcane Lock', 'Rune sequence', 'Rotating rings', 'Command word', 'Sigil', 'Elemental keys', 'Glyph of Warding', 'Magic Mouth', 'Illusion', 'Curse'],
     face: { name: 'Reliquary Box', x: 560, content: 'A silver-gilt box on the altar, cold to the touch. Runes crawl across the lid.' },
     settings: { curse: 'soulbound', partyLevel: 5 },
     specs: [
-      ['prayer', 'data', 'entry', 0, 160, { name: "Pilgrim's Prayer", locked: false, visibleAtStart: true, content: 'Carved on the kneeler:\n"Need, then Gift, then the Gate, then Fehu: so the saint asked, so the saint received."\n"Burn, drown and salt: three things the saint forgave, in that order."' }],
+      ['prayer', 'data', 'entry', 0, 160, { name: "Pilgrim's Prayer", locked: false, visibleAtStart: true, content: 'Carved on the kneeler:\n"Need, then Gift, then the Gate, then Fehu: so the saint asked, so the saint received."\n"Burn, drown and salt: three things the saint forgave, in that order."\nScratched by a later hand: "Greet her by name at the rings."' }],
       [
         'seal',
         'security',
@@ -249,14 +262,14 @@ export const TEMPLATES: Template[] = [
           puzzle: { kind: 'runes', mode: 'and', clue: 'Four runes glow faintly around the keyhole. The kneeler\'s prayer names them.', sequence: [9, 4, 11, 0] },
         },
       ],
-      ['confession', 'data', 'seal', 240, 320, { name: "Heretic's Confession", tier: 1, membersOnly: true, content: 'Folded under the seal: "The bones in this box are not the saint\'s. I sold hers in Varren. Forgive me."' }],
+      ['confession', 'data', 'seal', 240, 320, { name: "Heretic's Confession", tier: 1, ward: { kind: 'veil', power: 'illusory-wall', name: 'Major Image', level: 3, dc: 15, school: 'illusion', note: 'An illusion of bare silver hides a folded paper.' }, content: 'Folded under the seal: "The bones in this box are not the saint\'s. I sold hers in Varren. Forgive me."' }],
       [
         'rings',
         'firewall',
         'entry',
         480,
         160,
-        { name: 'Bronze Rings', tier: 2, puzzle: { kind: 'rings', mode: 'or', clue: 'Three bronze rings turn around the lid. Line up Thorn, Hail and Ur under the notch.', sequence: [2, 6, 1] } },
+        { name: 'Bronze Rings', tier: 2, ward: { kind: 'glyph', power: 'magic-mouth', name: 'Magic Mouth', level: 2, dc: 15, effect: 'alarm', school: 'illusion', password: 'Aldra', note: 'A mouth on the rim shouts for the priests unless greeted by name.' }, puzzle: { kind: 'rings', mode: 'or', clue: 'Three bronze rings turn around the lid. Line up Thorn, Hail and Ur under the notch.', sequence: [2, 6, 1] } },
       ],
       [
         'riddle',
@@ -272,9 +285,8 @@ export const TEMPLATES: Template[] = [
         'riddle',
         720,
         320,
-        { name: 'Sigil Plate', tier: 3, puzzle: { kind: 'sigil', mode: 'and', clue: "The saint's sign, worn half away: a stroke down the left side, then across the bottom and up the middle.", sequence: [0, 3, 6, 7, 4] } },
+        { name: 'Sigil Plate', tier: 3, ward: { kind: 'glyph', power: 'glyph-of-warding', name: 'Glyph of Warding', level: 3, dc: 15, effect: 'damage', damage: '5d8', damageType: 'radiant', save: 'Dexterity', school: 'abjuration' }, puzzle: { kind: 'sigil', mode: 'and', clue: "The saint's sign, worn half away: a stroke down the left side, then across the bottom and up the middle.", sequence: [0, 3, 6, 7, 4] } },
       ],
-      ['glyph', 'shockgrid', 'sigil', 960, 320, { name: 'Glyph of Warding', tier: 3, magical: true, guardKeys: ['sigil'], trigger: 'fail', content: 'A glyph inked inside the plate. It bursts with radiant fire.' }],
       [
         'sockets',
         'firewall',

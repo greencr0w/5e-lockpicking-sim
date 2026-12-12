@@ -16,7 +16,7 @@ export function Help() {
         <h2>Try it in five minutes (GM)</h2>
         <p>
           On the <a href="#/">Locks</a> page, press <strong>Start tutorial</strong>. A practice door opens on the GM screen with step-by-step help: set up a
-          lockpicker, distract a patrol, pick a pin, read a note, work a dial, search for a trap, draw the bolt and open the Player window.
+          lockpicker, distract a patrol, pick a pin, read a note, work a dial, search for a trap, deal with a magical ward, draw the bolt and open the Player window.
         </p>
         <p>Then try a sample lock. Each one opens in the editor so you can change anything, then press <strong>Run ▶</strong>.</p>
         <ul>
@@ -27,7 +27,7 @@ export function Help() {
             <strong>The Clockmaker's Cabinet</strong>: the mechanical puzzles (combination dial, warded keyway, lever tumblers) and a gnomish maker.
           </li>
           <li>
-            <strong>The Reliquary of Saint Aldra</strong>: an Arcane Lock and every arcane puzzle (runes, rings, a riddle, a sigil, elemental keys), a glyph and a curse.
+            <strong>The Reliquary of Saint Aldra</strong>: an Arcane Lock and every arcane puzzle (runes, rings, a riddle, a sigil, elemental keys), wards (a Glyph of Warding, a Magic Mouth, an illusion) and a curse.
           </li>
           <li>
             <strong>The Smuggler's Strongbox</strong>: every kind of trap, searching, passive Perception and an acid vial over the prize.
@@ -36,7 +36,7 @@ export function Help() {
             <strong>The Guild Entrance Exam</strong>: one lock at every DC from 5 to 30, for seeing what Dex, proficiency, expertise and Reliable Talent do.
           </li>
           <li>
-            <strong>Demo lock</strong>: the big showcase, with a bit of everything.
+            <strong>Demo lock</strong>: the big showcase, with a bit of everything. <strong>Warded demo</strong>: a wizard's coffer of wards and techno-arcana.
           </li>
         </ul>
 
@@ -106,6 +106,10 @@ export function Help() {
           <li>
             <strong>Spells.</strong> Knock opens a part outright (or suppresses an Arcane Lock), but it's heard 300 feet away. Dispel Magic ends an Arcane Lock
             or a magical trap. Detect Magic shows magical parts, even hidden ones.
+          </li>
+          <li>
+            <strong>Wards</strong> are spells laid on a part: a seal makes it harder or bars it, a glyph goes off when it opens, and a veil hides it. Under{' '}
+            <em>Arcane</em> on a part you can study for wards, identify one, unravel it by hand, speak its command word, or dispel it.
           </li>
         </ul>
 

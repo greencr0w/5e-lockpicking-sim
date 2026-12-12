@@ -2,6 +2,7 @@ import { getSetting, isCountermeasure, NODE_CATEGORY } from '../../engine';
 import type { Encounter, NetNode, NodePatch, Ruleset, TrapTrigger } from '../../engine';
 import { Icon, iconFor } from '../icons';
 import { PuzzleEditor } from './PuzzleEditor';
+import { WardEditor } from './WardEditor';
 import { GoalSettings, NodeGoal } from './ObjectiveEditor';
 import { CATEGORY_LABEL, TYPE_LABEL } from '../labels';
 
@@ -252,6 +253,7 @@ export function NodeInspector({
               Magical (Detect Magic finds it)
             </label>
           )}
+          {node.type !== 'threat' && node.type !== 'entry' && <WardEditor ward={node.ward} ruleset={ruleset} onChange={(ward) => onChange({ ward })} />}
           {!isCountermeasure(node.type) && node.type !== 'threat' && node.type !== 'entry' && (
             <PuzzleEditor puzzle={node.puzzle} arcane={node.type === 'security' || node.magical === true} onChange={(puzzle) => onChange({ puzzle })} />
           )}
