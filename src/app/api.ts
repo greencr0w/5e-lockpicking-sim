@@ -51,7 +51,7 @@ export const api = {
   encounters: () => call<{ encounters: unknown[] }>('GET', 'encounters').then((r) => r.encounters),
   putEncounter: (enc: Encounter, snapshot = false) => call('PUT', `encounters/${encodeURIComponent(enc.id)}`, { encounter: enc, snapshot }),
   deleteEncounter: (id: string) => call('DELETE', `encounters/${encodeURIComponent(id)}`),
-  rooms: () => call<{ rooms: { code: string; name: string; updatedAt: number }[] }>('GET', 'rooms').then((r) => r.rooms),
+  rooms: () => call<{ rooms: { code: string; name: string; encounterId?: string; updatedAt: number }[] }>('GET', 'rooms').then((r) => r.rooms),
   createRoom: (encounter: Encounter, session: Session | null) => call<{ code: string }>('POST', 'rooms', { encounter, session }).then((r) => r.code),
   closeRoom: (code: string) => call('DELETE', `rooms/${encodeURIComponent(code)}`),
 };

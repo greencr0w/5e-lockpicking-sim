@@ -38,7 +38,12 @@ export interface Config {
 const MAX_BODY = 2 * 1024 * 1024;
 const VERSIONS_KEPT = 10;
 const VERSION_GAP_MS = 5 * 60 * 1000;
-const COOKIE = 'eghs_session';
+// Cookies ignore ports: a name of its own keeps sign-ins apart from Genesis Terminal
+// and the dungeon puzzle tool when they run on the same host.
+const COOKIE = 'lock_session';
+/** Messages per WebSocket: a burst of this many, refilled at WS_RATE per second. */
+export const WS_BURST = 30;
+export const WS_RATE = 10;
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -308,6 +313,7 @@ export function createApp(db: DB, config: Config): { server: Server; rooms: Room
     res.writeHead(200, {
       'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
       'Cache-Control': pathname.startsWith('/assets/') && info?.isFile() ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ...(pathname === '/sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
       ...SECURITY_HEADERS,
     });
     res.end(body);
@@ -364,10 +370,19 @@ export function createApp(db: DB, config: Config): { server: Server; rooms: Room
         ws.ping();
       }, 30000);
       ws.on('close', () => clearInterval(ping));
+      // Every action re-sends the room to everyone, so a flooding client would slow the whole table.
+      const bucket = { tokens: WS_BURST, at: Date.now() };
       ws.on('message', (raw) => {
+        const t = Date.now();
+        bucket.tokens = Math.min(WS_BURST, bucket.tokens + ((t - bucket.at) / 1000) * WS_RATE);
+        bucket.at = t;
+        if (bucket.tokens < 1) return send(ws, { t: 'error', message: 'Too many messages. Slow down.' });
+        bucket.tokens -= 1;
         let msg: { t?: string; code?: string; action?: Action; actor?: string; cmd?: RoomCommand; id?: number };
         try {
           msg = JSON.parse(String(raw));
+          // "null" or "7" is valid JSON; reading .id off it threw outside any catch and stopped the server.
+          if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) throw new Error();
         } catch {
           return send(ws, { t: 'error', message: 'Bad message' });
         }

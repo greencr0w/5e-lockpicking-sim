@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AtmosphereLayer } from './components/AtmosphereLayer';
 import { trigger } from './fx';
 import type { AtmosphereLevel } from './fx';
@@ -116,7 +117,11 @@ export function App() {
           </a>
         )}
       </header>
-      <main>{body}</main>
+      <main>
+        <ErrorBoundary key={`${view}/${id ?? ''}`} backLabel="Back to locks">
+          {body}
+        </ErrorBoundary>
+      </main>
       {!prefs.reduceMotion && (
         <AtmosphereLayer level={prefs.atmosphere} ambient={view !== 'edit'} sound={prefs.sound} ambientSound={!isPlayerWindow} />
       )}
