@@ -760,6 +760,24 @@ body:has(.atmo--gust) .vigil__halo { animation: vigil-halo 0.35s ease-in-out 4; 
 .linklike { background: none; border: 0; padding: 0; color: var(--torch); font: inherit; text-decoration: underline; cursor: pointer; }
 .tiles__carve { fill: none; stroke: #b08a52; stroke-width: 3; stroke-linecap: round; opacity: 0.8; }
 .timing__label .hint { display: block; margin-top: 0.15rem; font-family: var(--plain); font-variant: normal; text-transform: none; letter-spacing: normal; font-size: 0.8rem; }
+/* Tutorial coach on the run screen, and the sample locks in the library. */
+.coach {
+  border: 2px solid var(--bronze); padding: 0.55rem 0.85rem; margin-bottom: 0.8rem;
+  background: linear-gradient(180deg, #2a1f14 0%, #17110b 100%); box-shadow: 0 0 18px rgba(224, 149, 47, 0.12);
+}
+.coach p { margin: 0.4rem 0; line-height: 1.45; }
+.inspector > .coach { position: sticky; top: -0.8rem; z-index: 3; }
+.coach .row { display: flex; align-items: center; gap: 0.5rem; }
+.coach strong { color: var(--torch); font-family: var(--mono); }
+.templates { margin-top: 1.6rem; }
+.templates .list--cards li { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; }
+.templates__text { flex: 1 1 22rem; }
+.templates__text .chip { margin-left: 0.5rem; font-size: 0.7rem; }
+.templates__tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.4rem; }
+.feature-tag { font-size: 0.75rem; padding: 0.05rem 0.45rem; border: 1px solid var(--line); color: var(--dim); background: #0a0806; }
+.prose li { margin: 0.25rem 0; line-height: 1.5; }
+.prose dt { font-family: var(--mono); margin-top: 0.7rem; color: var(--torch); }
+.prose dd { margin: 0.2rem 0 0.3rem 1rem; color: var(--dim); line-height: 1.5; }
 /* Wards (arcana.ts): seals, glyphs and veils. */
 .chip--arcane { color: var(--verdigris); border-color: #2f5a52; font-size: 0.72rem; }
 .ward__line { margin: 0.3rem 0; font-family: var(--chronicle); color: var(--ink); }

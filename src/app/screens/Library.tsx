@@ -4,6 +4,7 @@ import type { Encounter } from '../../engine';
 import { RULESETS, findRuleset } from '../../rulesets';
 import { go } from '../hooks';
 import { demoEncounter, heistEncounter, wardedDemoEncounter } from '../sample';
+import { Samples } from '../components/Samples';
 import { deleteRemote } from '../session-store';
 import { deleteEncounter, download, importEncounters, lastExport, markExported, saveEncounter } from '../storage';
 
@@ -117,7 +118,7 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
           />
         </div>
         {encounters.length === 0 ? (
-          <p className="hint">No locks yet. Make a new one, or import a file.</p>
+          <p className="hint">No locks yet. Start the tutorial below, try a sample lock, make a new one, or import a file.</p>
         ) : (
           <ul className="list list--cards">
             {encounters.map((e) => {
@@ -152,6 +153,7 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
             })}
           </ul>
         )}
+        <Samples rulesetId={rulesetId} encounters={encounters} />
       </div>
     </div>
   );

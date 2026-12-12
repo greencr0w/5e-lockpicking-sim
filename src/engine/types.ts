@@ -254,6 +254,8 @@ export interface Encounter {
   complications?: ComplicationRules | null;
   /** Lock games: players may listen to a part (Perception) for its tell and advantage on the next pick. Off unless set. */
   tells?: boolean;
+  /** Show the step-by-step tutorial on the run screen. */
+  tutorial?: boolean;
   createdAt: string;
   updatedAt: string;
 }

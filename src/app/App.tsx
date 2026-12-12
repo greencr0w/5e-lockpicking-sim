@@ -8,6 +8,7 @@ import { go, useHashRoute, useStorageTick } from './hooks';
 import { APP_NAME, APP_SUBTITLE } from './meta';
 import { Credits } from './screens/Credits';
 import { Editor } from './screens/Editor';
+import { Help } from './screens/Help';
 import { Library } from './screens/Library';
 import { Account, Invite, Join, Login, Room } from './screens/Online';
 import { refreshAuth, useAuth } from './session-store';
@@ -55,6 +56,7 @@ export function App() {
   const ruleset = encounter ? findRuleset(encounter.ruleset.id, encounter.ruleset.version) : undefined;
 
   if (view === 'credits') body = <Credits />;
+  else if (view === 'help') body = <Help />;
   else if (view === 'login') body = <Login next={id} />;
   else if (view === 'invite' && id) body = <Invite token={id} />;
   else if (view === 'join') body = <Join />;
@@ -102,6 +104,11 @@ export function App() {
               </a>
             )}
           </>
+        )}
+        {!isPlayerWindow && (
+          <a className="link" href="#/help">
+            How to play
+          </a>
         )}
         {!isPlayerWindow && (
           <a className="link" href="#/credits">

@@ -187,6 +187,7 @@ export function readEncounter(raw: unknown): Encounter {
     ...(readObjectives(m.objectives).length ? { objectives: readObjectives(m.objectives).filter((o) => !o.nodeId || (m.nodes as { id?: unknown }[]).some((n) => isObj(n) && n.id === o.nodeId)) } : {}),
     ...(m.objectiveMode === 'any' ? { objectiveMode: 'any' as const } : {}),
     ...readExtras(m),
+    ...(m.tutorial === true ? { tutorial: true } : {}),
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : now,
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : now,
   };
