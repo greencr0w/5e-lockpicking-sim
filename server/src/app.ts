@@ -205,6 +205,22 @@ export function createApp(db: DB, config: Config): { server: Server; rooms: Room
       const u = needUser(req);
       if (u.role !== 'admin') throw new HttpError(403, 'Admins only');
       if (m === 'GET' && !b) return json(res, 200, { users: listUsers(db) });
+      // The GM makes a player account with a password ahead of the game (no invite link needed).
+      if (m === 'POST' && !b) {
+        const body = await readJson(req);
+        if (!validUsername(body.username)) throw new HttpError(400, 'Usernames are 2 to 32 letters, digits, dots, dashes or underscores');
+        if (!validPassword(body.password)) throw new HttpError(400, 'Passwords need at least 8 characters');
+        if (findUser(db, body.username)) throw new HttpError(409, 'That username is taken');
+        return json(res, 200, { user: createUser(db, body.username, body.password, 'user') });
+      }
+      if (m === 'POST' && b && c === 'password') {
+        const body = await readJson(req);
+        const target = getUser(db, Number(b));
+        if (!target) throw new HttpError(404, 'User not found');
+        if (!validPassword(body.password)) throw new HttpError(400, 'Passwords need at least 8 characters');
+        setPassword(db, target.id, body.password);
+        return json(res, 200, { ok: true });
+      }
       if (m === 'POST' && b && c === 'reset') {
         const target = getUser(db, Number(b));
         if (!target) throw new HttpError(404, 'User not found');

@@ -1,6 +1,7 @@
 import type { Ruleset, SkillDef, TierDef } from '../../engine/ruleset';
 import { getSetting, tierDef } from '../../engine/ruleset';
 import { daemonActive } from '../../engine/session';
+import { wardDc } from '../../engine/arcana';
 import { NODE_CATEGORY, NODE_TYPES } from '../../engine/types';
 import type { CheckInput, Encounter, RollMode } from '../../engine/types';
 
@@ -252,10 +253,10 @@ export const dnd5eLocks: Ruleset = {
     deep: { label: 'Improvised tools', crash: 'Tools useless; optional slashing damage.' },
   },
   nodeDc(node, { encounter, session }) {
-    if (node.customDc != null) return node.customDc + arcaneLockBonus(node, encounter, session);
+    if (node.customDc != null) return wardDc(node, session, node.customDc + arcaneLockBonus(node, encounter, session));
     let dc = tierDef(dnd5eLocks, node.tier).dc;
     if (node.type === 'firewall') dc += getSetting<number>(dnd5eLocks, encounter, 'firewallBonus');
-    return dc + arcaneLockBonus(node, encounter, session);
+    return wardDc(node, session, dc + arcaneLockBonus(node, encounter, session));
   },
   resolveCheck(check: CheckInput, dc: number) {
     const margin = check.total - dc;

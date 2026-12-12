@@ -60,7 +60,7 @@ docker run -d --name lockpick -p 8081:8080 -v lockpick-data:/data \
   -e COOKIE_SECURE=false ghcr.io/greencr0w/5e-lockpicking-sim
 ```
 
-Open http://localhost:8081 and press **Demo lock** for a ready-made strongroom to try. Choose **Sign in** to set up online play: the first account becomes the admin. (`COOKIE_SECURE=false` is only for plain http; leave it out behind an https proxy.)
+Open http://localhost:8081 and press **Demo lock** for a ready-made strongroom to try. Choose **Sign in** to set up online play: the first account becomes the admin, unless you preset the GM account with `GM_USERNAME` and `GM_PASSWORD` (see [deploy/README.md](deploy/README.md#gm-account-and-player-accounts)). (`COOKIE_SECURE=false` is only for plain http; leave it out behind an https proxy.)
 
 ### Komodo or docker compose
 
@@ -114,6 +114,7 @@ npm test                                     # rules, server and cheat tests
 ## Lock character
 
 - **Arcane Lock puzzles:** rune sequence, rotating rings, a command-word riddle, sigil tracing (a wrong trace lashes back) and elemental keys. Each is set to need the check and the puzzle, either one, or the puzzle only with Arcana checks earning hints. Players never receive the answer, only what their hints reveal. Knock and Dispel Magic still work.
+- **Wards and arcane checks:** any part can carry a seal (Arcane Lock, or a barrier no pick can pass), a glyph that goes off when the part opens (Glyph of Warding, Alarm, Symbol) or an illusion hiding it. Find them with Investigation or Detect Magic, identify and unravel them with Arcana, speak the command word, suppress a seal with Knock or end it with Dispel Magic at the right level (a check against 10 + its level when the slot is too low). Techno-arcana too: arcane clockwork, a charged arcane capacitor and a runic engine, each of which tinker's tools can jam as well as Arcana. Try **Warded demo** in the library. See [docs/arcana.md](docs/arcana.md); the same wards work in Genesis Terminal as techno-arcana.
 - **Mechanical puzzles** on any lock part: a combination dial (listen for the wheels with Perception), a warded keyway (cut a key blank to slip past the wards; Investigation reveals them) and lever tumblers (lift each to its gate; thieves' tools find them). Unlike arcane puzzles they can be forced. See [docs/puzzles.md](docs/puzzles.md), which also maps each puzzle to a hacking-tool equivalent.
 - **Feeling the pins:** missing by 1 or 2 tells you it gave a little; missing by 10 feels like stone.
 - **Maker's marks:** dwarven (hard to force), elven (quiet, felt from further off), gnomish (a hidden spring), guild (a thieves' cant hint about the traps).

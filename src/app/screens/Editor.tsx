@@ -42,6 +42,7 @@ export function Editor({ encounter, ruleset }: { encounter: Encounter; ruleset: 
           ...(n.membersOnly ? ['ARCANE'] : []),
           ...(n.password ? ['KEY'] : []),
           ...(n.magical ? ['MAGIC'] : []),
+          ...(n.ward ? [n.ward.kind.toUpperCase()] : []),
           ...(n.requires?.length ? [`NEEDS ${n.requires.length}`] : []),
           ...(isCountermeasure(n.type) && !n.armed ? ['OFF'] : []),
         ],

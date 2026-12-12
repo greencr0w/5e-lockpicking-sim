@@ -1,6 +1,8 @@
 import { getNode } from './encounter';
 import { CURSE_DC, nodeDcNow, planningRules, revealCandidates, objectiveDone, objectiveLabel, attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
 import { puzzleView } from './puzzle';
+import { wardView } from './arcana';
+import type { WardView } from './arcana';
 import type { PuzzleView } from './puzzle';
 import { getSetting } from './ruleset';
 import type { Ruleset, SituationModifier } from './ruleset';
@@ -60,6 +62,8 @@ export interface ViewNode {
   dcMod?: number;
   /** Someone has listened to this part already. */
   listened?: boolean;
+  /** A ward on this part, once players know it is there (the GM always sees it, password included). */
+  ward?: WardView;
   gm?: GmNodeInfo;
 }
 
@@ -210,6 +214,8 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
         const block = attemptBlock(enc, session, n.id);
         v.puzzle = { ...puzzleView(n.puzzle, ns), workable: ns.discovered && (block === null || block === 'puzzle') };
       }
+      const wv = wardView(n, session, gm);
+      if (wv) v.ward = wv;
       if (gm) {
         v.gm = {
           discovered: ns.discovered,

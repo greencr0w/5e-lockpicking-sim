@@ -24,7 +24,12 @@ export type Action =
   | { type: 'searchTraps'; nodeId: string; check: CheckInput }
   | { type: 'force'; nodeId: string; check: CheckInput }
   | { type: 'knock'; nodeId: string }
-  | { type: 'dispel'; nodeId: string }
+  /** Dispel Magic at a slot level (default 3); a stronger ward needs `check` (spellcasting ability vs 10 + its level). */
+  | { type: 'dispel'; nodeId: string; slot?: number; check?: CheckInput }
+  /** A check against a ward: find it (Investigation), identify it or unravel it (Arcana). */
+  | { type: 'wardCheck'; nodeId: string; purpose: 'find' | 'identify' | 'unravel'; check: CheckInput }
+  /** Speak a command word at a ward. */
+  | { type: 'wardWord'; nodeId: string; text: string }
   | { type: 'solvePuzzle'; nodeId: string; answer: unknown }
   | { type: 'treatLock' }
   | { type: 'lockoutBypass'; check: CheckInput }
@@ -48,6 +53,7 @@ export type Action =
   | { type: 'gmThreat'; nodeId: string; patch: Partial<ThreatState> }
   | { type: 'gmClearLockout' }
   | { type: 'gmQuiet' }
+  | { type: 'gmWard'; nodeId: string; patch: { sensed?: boolean; found?: boolean; identified?: boolean; ended?: boolean; suppressRounds?: number } }
   | { type: 'gmObjective'; objectiveId: string; done: boolean }
   | { type: 'pause'; which: 'trace' | 'purge'; paused: boolean }
   | { type: 'gmStopTrace' }
@@ -79,6 +85,8 @@ export const HACKER_ACTIONS = new Set<Action['type']>([
   'force',
   'knock',
   'dispel',
+  'wardCheck',
+  'wardWord',
   'solvePuzzle',
   'treatLock',
   'lockoutBypass',
@@ -206,7 +214,14 @@ function applyOneInner(enc: Encounter, session: Session, rs: Ruleset, action: Ac
     case 'knock':
       return S.castKnock(enc, session, rs, action.nodeId, actor, o);
     case 'dispel':
-      return S.castDispel(enc, session, rs, action.nodeId);
+      return S.castDispel(enc, session, rs, action.nodeId, Number(action.slot) || 3, action.check ? c(action.check) : undefined);
+    case 'wardCheck': {
+      if (!['find', 'identify', 'unravel'].includes(action.purpose)) throw new ActionError('Unknown ward check');
+      const ck = c(action.check);
+      return S.spendTime(enc, S.wardCheck(enc, session, rs, action.nodeId, action.purpose, ck, o).session, rs, o);
+    }
+    case 'wardWord':
+      return S.speakWard(enc, session, rs, action.nodeId, String(action.text ?? ''));
     case 'password':
       return S.enterPassword(enc, session, rs, action.nodeId, String(action.text ?? ''), actor);
     case 'rootOpen':
@@ -256,6 +271,8 @@ function applyOneInner(enc: Encounter, session: Session, rs: Ruleset, action: Ac
       return S.gmClearLockout(session, rs);
     case 'gmQuiet':
       return S.gmQuiet(session);
+    case 'gmWard':
+      return S.gmSetWard(enc, session, action.nodeId, action.patch ?? {});
     case 'gmObjective':
       return S.gmSetObjective(enc, session, String(action.objectiveId), !!action.done);
     case 'pause':
