@@ -1,5 +1,5 @@
 import { getNode } from './encounter';
-import { objectiveDone, objectiveLabel, attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
+import { CURSE_DC, nodeDcNow, planningRules, revealCandidates, objectiveDone, objectiveLabel, attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
 import { puzzleView } from './puzzle';
 import { wardView } from './arcana';
 import type { WardView } from './arcana';
@@ -7,7 +7,7 @@ import type { PuzzleView } from './puzzle';
 import { getSetting } from './ruleset';
 import type { Ruleset, SituationModifier } from './ruleset';
 import { isCountermeasure } from './types';
-import type { ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Objective, Reward, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
+import type { Boost, ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Objective, Reward, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
 
 /** GM-only facts about a node. Never present in a player's view. */
 export interface GmNodeInfo {
@@ -56,6 +56,12 @@ export interface ViewNode {
   threat?: ThreatState;
   /** Lock games: the puzzle as this viewer may see it (never the answer, only revealed hints). */
   puzzle?: PuzzleView & { workable: boolean };
+  /** An edge waiting for the next pick here (edge puzzle, a tell, intel). */
+  edge?: Boost;
+  /** DC change from intel or complications. */
+  dcMod?: number;
+  /** Someone has listened to this part already. */
+  listened?: boolean;
   /** A ward on this part, once players know it is there (the GM always sees it, password included). */
   ward?: WardView;
   gm?: GmNodeInfo;
@@ -116,6 +122,19 @@ export interface View {
   complete?: { at: string; round: number } | null;
   /** Lock games: who may distract the patrol on its way, and how hard it is now. */
   patrol?: PatrolView;
+  /** Pick checks show a timing bar: stop it in the sweet spot for advantage. */
+  timingBar?: boolean;
+  /** Players may listen to a part for its tell. */
+  tells?: boolean;
+  /** The curse (or its absence) is known to the party; the DC to study the lock. */
+  curseKnown?: boolean;
+  curseDc?: number;
+  /** Heist planning, while it lasts. */
+  planning?: { active: boolean; rollsLeft: number; intel: number; dc: number; canReveal: boolean } | null;
+  /** Complications drawn so far (latest last) and how many are left. */
+  deck?: { drawn: { card: string; round: number; text: string }[]; left: number; every: number } | null;
+  /** A complication waiting for the next pick. */
+  nextCheck?: Boost | null;
 }
 
 export interface ViewObjective {
@@ -182,7 +201,10 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
         erased: !!ns.erased,
         destroyed: !!ns.destroyed,
       };
-      if (showDcs && n.type !== 'entry') v.dc = ruleset.nodeDc(n, ctx);
+      if (showDcs && n.type !== 'entry') v.dc = nodeDcNow(enc, session, ruleset, n);
+      if (ns.edge && !ns.unlocked) v.edge = { ...ns.edge };
+      if (ns.dcMod && !ns.unlocked) v.dcMod = ns.dcMod;
+      if (ns.listened) v.listened = true;
       if (ns.unlocked && !ns.erased) {
         if (ns.decoy) v.content = getNode(enc, ns.decoy)?.content || DECOY_TEXT;
         else if (n.content) v.content = n.content;
@@ -263,7 +285,17 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     maker: lockMaker(ruleset, enc),
     condition: lockCondition(ruleset, enc),
     needsTreatment: needsTreatment(ruleset, enc, session),
-    curse: gm || session.mimicAwake ? lockCurse(ruleset, enc) : 'none',
+    curse: gm || session.mimicAwake || session.curseKnown ? lockCurse(ruleset, enc) : 'none',
+    curseKnown: !!session.curseKnown,
+    ...(ruleset.settings.some((d) => d.key === 'curse') ? { curseDc: CURSE_DC } : {}),
+    timingBar: !!enc.timingBar,
+    tells: !!enc.tells,
+    planning: (() => {
+      const rules = planningRules(enc);
+      return rules && session.planning ? { ...session.planning, dc: rules.dc, canReveal: revealCandidates(enc, session).length > 0 } : null;
+    })(),
+    deck: session.deck && enc.complications ? { drawn: session.deck.drawn.slice(-6), left: session.deck.pile.length, every: Math.floor(enc.complications.every ?? 0) } : null,
+    nextCheck: session.nextCheck ? { ...session.nextCheck } : null,
     mimicAwake: !!session.mimicAwake,
     ...(enc.loot && (gm || session.complete || (!enc.objectives?.length && (session.root || enc.nodes.some((n) => n.type === 'root' && nodeState(session, n.id).unlocked)))) ? { loot: enc.loot } : {}),
     objectives: (enc.objectives ?? [])

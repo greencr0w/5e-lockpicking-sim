@@ -57,7 +57,10 @@ export function fxFor(events: string[]): { kind: FxKind; strength: FxStrength } 
   if (has('victory')) return { kind: 'glow', strength: 3 };
   if (has('glyph', 'shockgrid', 'threatHit', 'deepDiveDamage', 'feedback', 'mimic-bite', 'backlash')) return { kind: 'jolt', strength: 3 };
   if (has('watch-alerted')) return { kind: 'gust', strength: 3 };
-  if (has('puzzle-solved')) return { kind: 'arcane', strength: 2 };
+  if (has('puzzle-solved', 'puzzle-edge')) return { kind: 'arcane', strength: 2 };
+  if (has('spite')) return { kind: 'jolt', strength: 2 };
+  if (has('complication')) return { kind: 'gust', strength: 1 };
+  if (has('curse-spotted')) return { kind: 'arcane', strength: 1 };
   if (has('whisper')) return { kind: 'gust', strength: 2 };
   if (has('gnome-spring', 'puzzle-wrong', 'mech-wrong')) return { kind: 'jolt', strength: 1 };
   if (has('pick-broken', 'picks-out', 'cpZero')) return { kind: 'jolt', strength: 2 };

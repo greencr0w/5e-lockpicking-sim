@@ -417,6 +417,16 @@ export function cueFor(event: string): Cue | null {
   if (event === 'watch-alerted') return 'horn';
   if (event === 'whisper') return 'whisper';
   if (event === 'lock-treated') return 'thaw';
+  if (event === 'puzzle-wrong' || event === 'puzzle-edge-miss') return 'fizzle';
+  if (event === 'puzzle-edge') return 'magic';
+  if (event === 'tell' || event === 'tell-miss') return 'dialClick';
+  if (event === 'curse-spotted') return 'whisper';
+  if (event === 'spite') return 'grind';
+  if (event === 'mimic-miss') return 'splinter';
+  if (event === 'complication') return 'toll';
+  if (event === 'scout-noticed') return 'bell';
+  if (event === 'scout-success' || event.startsWith('intel-')) return 'quill';
+  if (event === 'run-start') return 'keyring';
   if (event === 'puzzle-wrong' || event === 'dispel-failed' || event === 'ward-unravel-failed') return 'fizzle';
   if (event === 'glyph') return 'trap';
   if (event === 'glyph-alarm') return 'bell';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DIAL_NUMBERS, ELEMENTS, LEVER_HEIGHTS, PUZZLE_KINDS, PUZZLE_MODES, RING_SYMBOLS, WARD_DEPTHS, sigilAdjacent } from '../../engine';
+import { DIAL_NUMBERS, EDGE_TRIES, ELEMENTS, LEVER_HEIGHTS, PUZZLE_KINDS, PUZZLE_MODES, RING_SYMBOLS, TILES_SOLVED, WARD_DEPTHS, sigilAdjacent, slideTile } from '../../engine';
 import type { Puzzle, PuzzleView } from '../../engine';
 import { ELEMENT_COLOR, RUNES, RUNE_NAMES } from '../runes';
 import { play } from '../sound';
@@ -39,6 +39,8 @@ export function PuzzlePanel({
         {puzzle.mode === 'hints' && kind && ` Study with ${kind.hintCheck}.`}
         {puzzle.mode === 'hints' && puzzle.maxHints > 0 && ` Hints: ${puzzle.hints} of ${puzzle.maxHints}.`}
         {puzzle.tries > 0 && ` Wrong answers: ${puzzle.tries}.`}
+        {puzzle.mode === 'edge' && !puzzle.burned && ` Tries left for the edge: ${Math.max(0, EDGE_TRIES - puzzle.tries)}.`}
+        {puzzle.burned && ' The edge is lost here; pick it the hard way.'}
       </p>
       {puzzle.kind === 'runes' && <Runes p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
       {puzzle.kind === 'rings' && <Rings p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
@@ -48,6 +50,7 @@ export function PuzzlePanel({
       {puzzle.kind === 'dial' && <Dial p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
       {puzzle.kind === 'wards' && <Wards p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
       {puzzle.kind === 'levers' && <Levers p={puzzle} canAct={canAct} tap={tap} onSolve={onSolve} />}
+      {puzzle.kind === 'tiles' && <Tiles p={puzzle} canAct={canAct && !puzzle.burned} tap={tap} onSolve={onSolve} />}
       {answer && <p className="puzzle__gm">GM answer: {answerText(answer)}</p>}
     </div>
   );
@@ -71,6 +74,8 @@ export function answerText(p: Puzzle): string {
       return (p.sequence ?? []).map((n, i) => `place ${i + 1}: ${n} (${DEPTH_NAMES[n] ?? "?"})`).join(', ');
     case 'levers':
       return (p.sequence ?? []).map((n, i) => `lever ${i + 1}: ${n}`).join(', ');
+    case 'tiles':
+      return 'slide ' + (p.sequence ?? []).join(', ');
   }
 }
 
@@ -496,6 +501,90 @@ function Levers({ p, canAct, tap, onSolve }: PartProps) {
     </>
   );
 }
+
+/** A 3x3 stone seal, slid out of true. Slide tiles into the gap until it reads 1-8. */
+function Tiles({ p, canAct, tap, onSolve }: PartProps) {
+  const start = p.board ?? TILES_SOLVED;
+  const [board, setBoard] = useState<number[]>(start);
+  const [moves, setMoves] = useState<number[]>([]);
+  const reset = () => {
+    setBoard(start);
+    setMoves([]);
+  };
+  useEffect(reset, [p.tries, start.join(',')]);
+  const nextHint = p.revealed[moves.length];
+  const onTrack = p.revealed.slice(0, moves.length).every((v, i) => v === null || v === moves[i]);
+  const S = 40;
+  const slide = (t: number) => {
+    if (!canAct) return;
+    const next = slideTile(board, t);
+    if (!next) return;
+    tap('leverLift');
+    setBoard(next);
+    setMoves([...moves, t]);
+  };
+  const whole = board.every((v, i) => v === TILES_SOLVED[i]);
+  return (
+    <>
+      <div className="tiles" role="group" aria-label="Sliding tile seal">
+        {board.map((t) => {
+          if (t === 0) return <span key="gap" className="tiles__gap" aria-label="Gap" />;
+          const hinted = onTrack && nextHint !== null && nextHint !== undefined && nextHint === t;
+          const ok = canAct && !!slideTile(board, t);
+          return (
+            <button
+              key={t}
+              type="button"
+              className={`tiles__tile ${ok ? 'is-ok' : ''} ${hinted ? 'is-hint' : ''}`}
+              onClick={() => slide(t)}
+              aria-label={`Tile ${t}${ok ? ', can slide' : ''}`}
+            >
+              <svg viewBox={`0 0 ${S} ${S}`} aria-hidden="true">
+                <path d={SEAL_PATHS[t - 1] ?? ''} className="tiles__carve" />
+              </svg>
+              <span className="tiles__num">{t}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="hint">
+        Click a tile next to the gap to slide it. Moves: {moves.length}.{whole && ' The seal looks whole.'}
+        {!onTrack && p.revealed.some((v) => v !== null) && ' You have strayed from what your study showed.'}
+      </p>
+      <Known p={p} render={(v) => `slide ${v}`} />
+      {canAct && (
+        <div className="btn-row">
+          <button className="btn" onClick={reset} disabled={moves.length === 0}>
+            Reset
+          </button>
+          <button className="btn btn--primary" disabled={moves.length === 0} onClick={() => onSolve(moves)}>
+            Set the seal
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * The seal's carving: a ring and a cross split across the nine tiles, so each
+ * tile shows its piece of the picture (tile n belongs at place n).
+ */
+const SEAL_PATHS: string[] = Array.from({ length: 8 }, (_, k) => {
+  const ox = (k % 3) * 40;
+  const oy = Math.floor(k / 3) * 40;
+  // Full carving in seal space (0-120); each tile clips its own 40x40 window by offset.
+  const R = 44;
+  const cx = 60 - ox;
+  const cy = 60 - oy;
+  return [
+    `M ${cx - R} ${cy} A ${R} ${R} 0 1 0 ${cx + R} ${cy} A ${R} ${R} 0 1 0 ${cx - R} ${cy}`,
+    `M ${cx} ${cy - 56} L ${cx} ${cy + 56}`,
+    `M ${cx - 56} ${cy} L ${cx + 56} ${cy}`,
+    `M ${cx - 26} ${cy - 26} L ${cx + 26} ${cy + 26}`,
+    `M ${cx + 26} ${cy - 26} L ${cx - 26} ${cy + 26}`,
+  ].join(' ');
+});
 
 /** What hints have revealed so far, for sequence puzzles. */
 function Known({ p, render }: { p: PuzzleView; render(v: number | string): React.ReactNode }) {

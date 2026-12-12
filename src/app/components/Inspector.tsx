@@ -1,3 +1,4 @@
+import { ExtrasSettings } from './ExtrasSettings';
 import { getSetting, isCountermeasure, NODE_CATEGORY } from '../../engine';
 import type { Encounter, NetNode, NodePatch, Ruleset, TrapTrigger } from '../../engine';
 import { Icon, iconFor } from '../icons';
@@ -364,6 +365,7 @@ export function EncounterSettings({
         <textarea rows={3} value={encounter.loot ?? ''} onChange={(e) => onChange({ loot: e.target.value || undefined })} />
       </label>
       <GoalSettings encounter={encounter} onChange={onChange} />
+      <ExtrasSettings encounter={encounter} onChange={onChange} />
       <p className="hint">Select a part to edit it. Drag from a part's bottom dot to another part's top dot to hang it behind that part.</p>
     </div>
   );

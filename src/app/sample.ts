@@ -4,6 +4,73 @@ import type { Encounter, NetNode, Ruleset } from '../engine';
 type Spec = [key: string, type: NetNode['type'], parent: string, x: number, y: number, partial?: Partial<NetNode> & { guardKeys?: string[]; requiresKeys?: string[] }];
 
 /** A ready-made lock that uses every part type, for trying the app out. */
+function build(enc: Encounter, specs: Spec[]): { enc: Encounter; ids: Record<string, string> } {
+  const ids: Record<string, string> = { entry: enc.nodes[0]!.id };
+  for (const [key, type, parent, x, y, partial = {}] of specs) {
+    const { guardKeys, requiresKeys, ...rest } = partial;
+    const r = addNode(enc, type, {
+      ...rest,
+      parentId: ids[parent],
+      position: { x, y },
+      guards: (guardKeys ?? []).map((k) => ids[k]!),
+      ...(requiresKeys ? { requires: requiresKeys.map((k) => ids[k]!) } : {}),
+    });
+    enc = r.encounter;
+    ids[key] = r.node.id;
+  }
+  return { enc, ids };
+}
+
+/**
+ * A heist that shows the table extras: case the place first, a complications
+ * deck, listening for tells, the timing bar, a spiteful lock and two puzzles
+ * that give an edge (a riddle door and a sliding tile seal).
+ */
+export function heistEncounter(ruleset: Ruleset): Encounter {
+  let enc = createEncounter(ruleset, 'Demo heist: The Gilded Seal Vault');
+  enc = { ...enc, nodes: enc.nodes.map((n) => ({ ...n, name: 'Vault Antechamber', position: { x: 520, y: 0 } })) };
+  const specs: Spec[] = [
+    ['riddle', 'firewall', 'entry', 260, 160, {
+        name: 'Riddle Door',
+        tier: 1,
+        puzzle: { kind: 'riddle', mode: 'edge', clue: 'Carved over the lintel: "The more of me you take, the more you leave behind."', answer: 'footsteps' },
+      }],
+    ['cellar', 'data', 'riddle', 80, 320, { name: 'Wine Cellar', tier: 0, content: 'Dusty racks. One bottle is a lever: it is labelled "Vintage of the Founding".' }],
+    ['tumbler1', 'directory', 'riddle', 300, 320, { name: 'Brass Tumbler', tier: 1 }],
+    ['seal', 'firewall', 'entry', 780, 160, {
+        name: 'Gilded Seal',
+        tier: 2,
+        magical: true,
+        puzzle: { kind: 'tiles', mode: 'edge', clue: 'A round golden seal, cut into nine tiles and slid out of true. One tile is missing.', tiles: [1, 3, 5, 7, 4, 6, 2, 8, 0], sequence: [8, 2, 7, 4, 2, 8, 6, 5, 3, 2, 5, 6] },
+      }],
+    ['tumbler2', 'directory', 'seal', 640, 320, { name: 'Steel Tumbler', tier: 2 }],
+    ['tumbler3', 'directory', 'seal', 900, 320, { name: 'Mithral Tumbler', tier: 3 }],
+    ['needle', 'feedback', 'seal', 1100, 320, { name: 'Needle Trap', tier: 2, guardKeys: ['tumbler3'] }],
+    ['bolt', 'root', 'tumbler2', 760, 480, { name: 'Vault Bolt', tier: 3, requiresKeys: ['tumbler1', 'tumbler2', 'tumbler3'] }],
+    ['crown', 'data', 'bolt', 760, 640, { name: 'Coronation Crown', tier: 3, content: 'The crown of the old queen. The guild will pay ten thousand for it, the crown prince rather more.' }],
+    ['patrol', 'trace', 'entry', 1100, 160, { name: 'Vault Wardens', tier: 2, variant: 'located' }],
+  ];
+  const built = build(enc, specs);
+  return {
+    ...built.enc,
+    settings: { ...built.enc.settings, curse: 'spiteful', noiseLimit: 6 },
+    timingBar: true,
+    tells: true,
+    planning: { rolls: 3, dc: 13 },
+    complications: { every: 2 },
+    objectives: [
+      {
+        id: 'goal-crown',
+        kind: 'open',
+        nodeId: built.ids.crown!,
+        label: 'Lift the Coronation Crown',
+        rewards: [{ kind: 'loot', title: 'Coronation Crown', text: 'Gold, sapphires and a very large problem.' }],
+      },
+    ],
+    loot: 'Racks of minted bars stamped with the royal seal: 2,000 gp, too heavy to carry all of it.',
+  };
+}
+
 export function demoEncounter(ruleset: Ruleset): Encounter {
   let enc = createEncounter(ruleset, "Demo: The Moneylender's Strongroom");
   enc = { ...enc, nodes: enc.nodes.map((n) => ({ ...n, name: 'Strongroom Door', position: { x: 680, y: 0 } })) };

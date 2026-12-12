@@ -36,7 +36,7 @@ export function Help() {
             <strong>The Guild Entrance Exam</strong>: one lock at every DC from 5 to 30, for seeing what Dex, proficiency, expertise and Reliable Talent do.
           </li>
           <li>
-            <strong>Demo lock</strong>: the big showcase, with a bit of everything. <strong>Warded demo</strong>: a wizard's coffer of wards and techno-arcana.
+            <strong>Demo lock</strong>: the big showcase, with a bit of everything. <strong>Warded demo</strong>: a wizard's coffer of wards and techno-arcana. <strong>Demo heist</strong>: casing the place, complications, tells, the timing bar and puzzles that give an edge.
           </li>
         </ul>
 
@@ -58,6 +58,11 @@ export function Help() {
           </li>
           <li>
             Press <strong>Next round</strong> to move round-based timers on. By default each attempt also takes a round.
+          </li>
+          <li>
+            Optional <strong>Table extras</strong> (in the lock's settings): a planning phase where the party cases the place for intel before
+            you press <strong>Start the attempt</strong>, a complications deck, a timing bar on picks, listening for tells, and puzzles that give
+            advantage. Minigames only ever give an edge; the d20 still decides.
           </li>
         </ol>
 

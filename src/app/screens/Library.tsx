@@ -3,7 +3,7 @@ import { createEncounter, exportLibrary } from '../../engine';
 import type { Encounter } from '../../engine';
 import { RULESETS, findRuleset } from '../../rulesets';
 import { go } from '../hooks';
-import { demoEncounter, wardedDemoEncounter } from '../sample';
+import { demoEncounter, heistEncounter, wardedDemoEncounter } from '../sample';
 import { Samples } from '../components/Samples';
 import { deleteRemote } from '../session-store';
 import { deleteEncounter, download, importEncounters, lastExport, markExported, saveEncounter } from '../storage';
@@ -81,6 +81,17 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
             }}
           >
             Warded demo
+          </button>
+          <button
+            className="btn"
+            title="A heist with planning, complications, tells, the timing bar and edge puzzles"
+            onClick={() => {
+              const enc = heistEncounter(findRuleset(rulesetId)!);
+              saveEncounter(enc);
+              go(`edit/${enc.id}`);
+            }}
+          >
+            Demo heist
           </button>
           <button className="btn" onClick={() => file.current?.click()}>
             Import

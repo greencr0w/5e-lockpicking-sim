@@ -15,6 +15,7 @@ A puzzle is plain data on the node, so it saves, exports and syncs with everythi
 | `dial` | Spin a combination dial and stop at each number | 2-5 numbers 0-39, no repeats in a row | Wisdom (Perception) (listening for the wheels) | yes |
 | `wards` | File notches in a key blank so it slips past the wards | depth 0-3 per place, 3-7 places | Intelligence (Investigation) (peering into the keyway) | yes |
 | `levers` | Lift each lever tumbler to its gate | height 1-5 per lever, 2-7 levers | Dexterity with thieves' tools | yes |
+| `tiles` | Slide the tiles of a stone seal until the carving is whole | the tiles slid, in order (replayed from `tiles`, must end solved) | Intelligence (Arcana or Investigation); each hint shows the next tile to slide | no |
 
 The arcane kinds are magic: forcing the part is refused until the puzzle is solved
 (unless the mode is `or`). The mechanical kinds behave like any other part: a crowbar
@@ -27,7 +28,11 @@ still works, loudly.
 - `hints`: the check no longer opens it; each success reveals one more part of the answer
   (never the last part; a riddle reveals up to half its letters). Only the puzzle opens it.
 
-A wrong answer counts as a failed attempt (failure thresholds, traps that fire on failure,
+- `edge`: the check opens it as usual; solving the puzzle first gives advantage on that
+  check (stored as `NodeState.edge`). Wrong answers are not failures, but after three
+  (`EDGE_TRIES`) the edge is lost for that part.
+
+Outside `edge` mode, a wrong answer counts as a failed attempt (failure thresholds, traps that fire on failure,
 noise). A wrong sigil also deals backlash.
 
 ## Engine contract
@@ -79,3 +84,13 @@ Things worth keeping when porting:
 - Hints never reveal the last part.
 - A wrong answer is a failed attempt, so existing failure-triggered countermeasures fire.
 - `puzzleProblems` runs inside `validateGraph`, so a broken puzzle shows in the editor's problem list.
+
+## Table extras (both tools)
+
+Shared data layout, the same in Genesis Terminal: `Boost {advantage?, disadvantage?, bonus?, from}`
+on `NodeState.edge` (the next pick of that part) and `Session.nextCheck` (the party's next check);
+`NodeState.dcMod`; `Encounter.timingBar`, `planning {rolls, dc}`, `complications {every, cards?}`;
+`Session.planning {active, rollsLeft, intel}` and `deck {pile, drawn}`. Intel uses: `reveal`,
+`prep` (DC -2, at most -4), `hint`, `edge`. Lock sim only: `Encounter.tells` (listen for a part's
+tell, `NodeState.listened`), `Session.curseKnown` / `curseSpotted` (study the lock, Insight DC 15)
+and the `spiteful` curse. Cards live in `src/engine/complications.ts`.
