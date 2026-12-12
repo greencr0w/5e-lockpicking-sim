@@ -14,6 +14,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
+  <a href="#docker-image">Docker image</a> ·
   <a href="#how-5e-rules-are-used">Rules</a> ·
   <a href="deploy/README.md">Self-hosting</a>
 </p>
@@ -33,9 +34,37 @@ The GM designs a lock as a tree of pins, wards, traps and mechanisms. The player
 | 🎲 **Real 5e checks** | Dexterity with thieves' tools against DC 5 to 30. Dex, proficiency or expertise fill the bonus; Reliable Talent and passive Perception are built in. |
 | ☠️ **Traps and patrols** | SRD trap damage by character level, poison needles, a noise meter, and a patrol that walks from the moment you arrive and can be distracted. |
 | ✨ **Arcane and mechanical puzzles** | Rune sequences, rotating rings, sigils, combination dials, warded keyways and lever tumblers. Answers never reach the players. |
+| 📜 **Sample locks and a tutorial** | A guided first lock with a coach, four sample locks, three demos and a How to play page. |
+| 🃏 **Table extras** | Casing the place before the attempt, a complications deck, a timing bar, listening for tells, edge puzzles and a sliding-tile seal. |
 | 🏆 **Goals and rewards** | Tick any part as a victory goal and attach loot, lore or intel. Players get a victory card when every goal is done. |
-| 🌐 **Online play** | Rooms with a six-letter code; the server enforces who can do what and only ever sends players what they may see. |
+| 🌐 **Online play** | Rooms with a six-letter code; the server enforces who can do what and only ever sends players what they may see. The GM account can be preset from the server settings, and the GM can make player accounts. |
 | 🕯️ **Atmosphere** | Candlelight, draughts, dust and Web Audio sounds made in the browser. All of it can be turned down or off. |
+
+## Start here
+
+- **Tutorial: The Practice Door.** A small, forgiving lock with a step-by-step coach on the run screen: your picker, a patrol, a pin, a note, a dial, a hidden trap, a ward and the bolt.
+- **Sample locks:** *The Watchhouse Postern* (a frozen door, a patrol and a distraction), *The Clockmaker's Cabinet* (dial, warded keyway and lever tumblers), *The Reliquary of Saint Aldra* (Arcane Lock and five arcane puzzles) and *The Smuggler's Strongbox* (every kind of trap). Each makes a copy you can change.
+- **Demos:** **Demo lock** (the Moneylender's Strongroom, a bit of everything), **Warded demo** (a wizard's coffer of wards and techno-arcana) and **Demo heist** (casing the place, complications, tells, the timing bar and edge puzzles).
+- **How to play** in the top bar explains the whole game for GMs and players.
+
+| Library | Tutorial coach |
+| --- | --- |
+| ![The Locks library with the tutorial and the sample locks, each with its feature tags](docs/screenshots/library.jpg) | ![The tutorial at step 7 of 9, "Deal with a ward", with Detect Magic having found the Alarm on the Practice Bolt](docs/screenshots/tutorial.jpg) |
+
+## Table extras
+
+All of these are GM options, off by default. Minigames give an edge (advantage or a bonus); the roll still decides.
+
+- **Casing the place:** before anyone touches the lock, the party makes a few scouting checks to gather intel: learn a part, file a pick for one part (DC −2), buy a puzzle hint or an inside tip (advantage). Patrols, traps and the clock wait until the GM presses **Start the attempt**. Missing by 5 or more makes noise.
+- **Complications deck:** a card every few rounds or by hand: guard change, candle gutters, wards shift, worn tumbler, a dog barks, a trap resets, steady hands and more.
+- **Timing bar:** stop the pick in the sweet spot for advantage on one pick.
+- **Tells:** listen at a part (Perception at the pick DC −5, once per part) with a click-rhythm minigame; **Study the lock** (Insight DC 15, spectators too) spots a curse before it springs, taking away its surprise.
+- **Edge puzzles:** any puzzle can give advantage on the check instead of replacing it; three wrong answers lose the edge, but they are not failures.
+- **Sliding-tile seal:** a new puzzle, slide the tiles back into the sigil. Plus a **spiteful** curse that relocks the last part opened when a pick fails by 5 or more.
+
+| Casing the place | Sliding-tile seal |
+| --- | --- |
+| ![The Demo heist in planning: the scouting check panel, the complications deck and the chronicle showing intel gathered](docs/screenshots/extras-planning.jpg) | ![The Gilded Seal's sliding-tile puzzle as an edge puzzle, three moves in](docs/screenshots/puzzle-tiles.jpg) |
 
 ## Screenshots
 
@@ -53,11 +82,12 @@ The GM designs a lock as a tree of pins, wards, traps and mechanisms. The player
 
 ### Docker
 
-A ready-built image is published to the GitHub Container Registry for `amd64` and `arm64` on every change to `main`:
+A ready-built image is published to the GitHub Container Registry for `amd64` and `arm64` on every change to `main` (see [Docker image](#docker-image)):
 
 ```sh
+docker pull ghcr.io/greencr0w/5e-lockpicking-sim:latest
 docker run -d --name lockpick -p 8081:8080 -v lockpick-data:/data \
-  -e COOKIE_SECURE=false ghcr.io/greencr0w/5e-lockpicking-sim
+  -e COOKIE_SECURE=false ghcr.io/greencr0w/5e-lockpicking-sim:latest
 ```
 
 Open http://localhost:8081 and press **Demo lock** for a ready-made strongroom to try. Choose **Sign in** to set up online play: the first account becomes the admin, unless you preset the GM account with `GM_USERNAME` and `GM_PASSWORD` (see [deploy/README.md](deploy/README.md#gm-account-and-player-accounts)). (`COOKIE_SECURE=false` is only for plain http; leave it out behind an https proxy.)
@@ -76,6 +106,11 @@ services:
       - "8081:8080"
     environment:
       COOKIE_SECURE: "false"   # plain http only; remove behind https
+      # Optional preset GM account (Komodo: put these in the stack's Environment box).
+      # Left empty, the first person to sign in becomes the admin.
+      GM_USERNAME: ${GM_USERNAME:-}
+      GM_PASSWORD: ${GM_PASSWORD:-}
+      GM_PASSWORD_HASH: ${GM_PASSWORD_HASH:-}
     volumes:
       - lockpick-data:/data
 
@@ -83,7 +118,19 @@ volumes:
   lockpick-data:
 ```
 
-It runs happily beside [Genesis Terminal](https://github.com/greencr0w/sfhs-public) on the same server. [deploy/README.md](deploy/README.md) covers SWAG on a subdomain, image tags, backups and building from source.
+It runs happily beside [Genesis Terminal](https://github.com/greencr0w/sfhs-public) (8080) and [5e Dungeon Puzzles](https://github.com/greencr0w/5e-dungeon-puzzles) (8082) on the same server. [deploy/README.md](deploy/README.md) covers SWAG on a subdomain (with `docker-compose.yml` and `.env.example`), image tags, backups and building from source.
+
+### Docker image
+
+| | |
+| --- | --- |
+| **Image** | [`ghcr.io/greencr0w/5e-lockpicking-sim`](https://github.com/greencr0w/5e-lockpicking-sim/pkgs/container/5e-lockpicking-sim) (public, no login needed) |
+| **Pull** | `docker pull ghcr.io/greencr0w/5e-lockpicking-sim:latest` |
+| **Platforms** | `linux/amd64`, `linux/arm64` |
+| **Tags** | `latest` and `edge` (tip of `main`), `sha-<7 chars>` (an exact build), semver tags from `v*` git tags |
+| **Port** | 8080 inside the container |
+| **Data** | `/data` (SQLite database, nightly backups); mount a volume here |
+| **Settings** | `COOKIE_SECURE`, `GM_USERNAME`, `GM_PASSWORD` or `GM_PASSWORD_HASH` (each also `*_FILE`), `TRUST_PROXY`, `PORT` |
 
 ### From source
 
@@ -132,9 +179,11 @@ Every sound is made in the browser with Web Audio, so there are no sound files t
 
 ## Status
 
-Beta. All four phases of the [lockpicking plan](docs/lockpicking-plan.md) are built: the `dnd5e-locks` ruleset, lock parts and icons, the lock face view, and pick breakage (a GM setting, off by default).
+Beta. Wards and arcane checks, sample locks with a tutorial, table extras and preset accounts are in. All four phases of the [lockpicking plan](docs/lockpicking-plan.md) are built: the `dnd5e-locks` ruleset, lock parts and icons, the lock face view, and pick breakage (a GM setting, off by default).
 
 This repository started as a copy of [greencr0w/sfhs-public](https://github.com/greencr0w/sfhs-public) (Genesis Terminal), which is itself based on Liam Harland's Starfinder Hacking Simulator. The engine in `src/engine` is kept close to that repo so fixes can be ported; its tests still run against the Esper Genesis ruleset, kept as a test fixture in `test/fixtures/`. More build notes are in [docs/HACKING-SIM-README.md](docs/HACKING-SIM-README.md).
+
+**Waiting to merge:** [PR #11](https://github.com/greencr0w/5e-lockpicking-sim/pull/11) fixes a server crash from a malformed message, brings over Genesis Terminal's cheat-proofing (rate limits, players can only aim at parts they've found), gives the lock sim its own sign-in cookie so it no longer signs you out of Genesis Terminal on the same host, makes it installable as an app, adds a shared template library, a patrol lantern and victory embers. Those are not in the image yet.
 
 ## Licence
 
