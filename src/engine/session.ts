@@ -5,6 +5,8 @@ import { getSetting, phrase } from './ruleset';
 import type { CheckResult, PhraseKey, Ruleset } from './ruleset';
 import { NODE_CATEGORY, isCountermeasure } from './types';
 import { checkAnswer, isArcanePuzzle, maxHints } from './puzzle';
+import { arcanaOf, dispelDc, identifyDc, parseDice, veiled, wardActive, wardBars, wardKnown, wardState, wordMatches } from './arcana';
+import type { WardPurpose, WardState } from './arcana';
 import type {
   CheckInput,
   ConnectionType,
@@ -156,7 +158,7 @@ function cascadeDiscover(enc: Encounter, session: Session, fromId: string): NetN
     if (seen.has(id)) continue;
     seen.add(id);
     for (const child of childrenOf(enc, id)) {
-      if (concealed(child) || !canBeFound(child, session)) continue;
+      if (concealed(child) || veiled(child, session) || !canBeFound(child, session)) continue;
       const cs = st(session, child);
       if (!cs.discovered) {
         cs.discovered = true;
@@ -228,7 +230,7 @@ export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date())
   };
   for (const n of enc.nodes) {
     session.nodes[n.id] = {
-      discovered: n.type === 'entry' || (n.visibleAtStart && !concealed(n) && !n.membersOnly),
+      discovered: n.type === 'entry' || (n.visibleAtStart && !concealed(n) && !veiled(n, undefined) && !n.membersOnly),
       unlocked: n.type === 'entry' || !n.locked,
     };
     if (n.type === 'threat') session.threats[n.id] = threatState(ruleset, n);
@@ -254,7 +256,8 @@ export type AttemptBlock =
   | 'disconnected'
   | 'threat'
   | 'destroyed'
-  | 'puzzle';
+  | 'puzzle'
+  | 'warded';
 
 /** Why a node can't be hacked right now, or null if it can. */
 export function attemptBlock(enc: Encounter, session: Session, nodeId: string, actor?: string): AttemptBlock | null {
@@ -268,6 +271,7 @@ export function attemptBlock(enc: Encounter, session: Session, nodeId: string, a
   if (!pathOpen(enc, session, nodeId)) return 'parent-locked';
   if ((node.requires ?? []).some((r) => !isOpen(session, r))) return 'requires-open';
   if (puzzleWaiting(node, ns)) return 'puzzle';
+  if (wardBars(node, session)) return 'warded';
   if (session.lockout) return 'locked-out';
   const h = hackerFor(session, actor);
   if (h && h.status !== 'connected') return 'disconnected';
@@ -287,6 +291,8 @@ function onUnlock(enc: Encounter, s: Session, rs: Ruleset, node: NetNode): NetNo
   ns.discovered = true;
   ns.unlocked = true;
   delete ns.decoy;
+  // A glyph goes off as the part it guards opens.
+  if (node.ward?.kind === 'glyph' && wardActive(node, s)) fireGlyph(enc, s, rs, node, undefined, {});
   const found: NetNode[] = [];
   if (isCountermeasure(node.type)) {
     ns.disarmed = true;
@@ -913,7 +919,7 @@ export function search(enc: Encounter, session: Session, rs: Ruleset, term: stri
 
 /** True if a node is magical for Detect Magic. */
 export function isMagical(node: NetNode): boolean {
-  return node.type === 'security' || node.magical === true;
+  return node.type === 'security' || node.magical === true || !!node.ward;
 }
 
 /**
@@ -922,11 +928,21 @@ export function isMagical(node: NetNode): boolean {
  */
 export function detectMagic(enc: Encounter, session: Session, rs: Ruleset): { session: Session; found: NetNode[] } {
   const s = clone(session);
-  const found = enc.nodes.filter((n) => isMagical(n) && !nodeState(s, n.id).discovered && canBeFound(n, s));
+  // Wards: their auras show, glyphs are located and veils seen through. Ended wards leave nothing.
+  const magical = (n: NetNode) => (n.ward ? !wardState(s, n.id).ended : isMagical(n));
+  const found = enc.nodes.filter((n) => magical(n) && !nodeState(s, n.id).discovered && canBeFound(n, s));
   for (const n of found) st(s, n).discovered = true;
-  const all = enc.nodes.filter((n) => isMagical(n) && nodeState(s, n.id).discovered);
-  if (all.length) say(s, rs, 'success', 'searchFound', { term: 'magic', names: all.map((n) => n.name).join(', ') });
-  else say(s, rs, 'info', 'searchNothing', { term: 'magic' });
+  for (const n of enc.nodes) {
+    if (!n.ward || wardState(s, n.id).ended || !nodeState(s, n.id).discovered) continue;
+    const ws = wardOf(s, n);
+    ws.sensed = true;
+    if (n.ward.kind !== 'seal') ws.found = true;
+  }
+  const all = enc.nodes.filter((n) => magical(n) && nodeState(s, n.id).discovered);
+  if (all.length) {
+    const names = all.map((n) => (n.ward?.school ? `${n.name} (${n.ward.school})` : n.name)).join(', ');
+    pushLog(s, 'success', 'searchFound', phrase(rs, 'searchFound', { term: 'magic', names }));
+  } else say(s, rs, 'info', 'searchNothing', { term: 'magic' });
   return { session: s, found };
 }
 
@@ -1144,6 +1160,17 @@ export function castKnock(enc: Encounter, session: Session, rs: Ruleset, nodeId:
   if (isCountermeasure(node.type) || node.type === 'threat') throw new Error('Knock only opens locks');
   const s = clone(session);
   pushLog(s, 'warning', 'knock', `KNOCK: a loud knock rings out from ${node.name}, audible 300 feet away.`, { nodeId });
+  if (node.ward?.kind === 'seal' && wardActive(node, s)) {
+    // Like Arcane Lock, a seal on this part is only suppressed.
+    const rounds = arcanaOf(rs).suppress.open;
+    const ws = wardOf(s, node);
+    ws.suppressedUntil = s.round + rounds;
+    ws.sensed = true;
+    pushLog(s, 'info', 'ward-suppressed', `The ${wardName(node, ws)} on ${node.name} is suppressed for ${rounds} rounds; the part itself stays shut.`, { nodeId });
+    makeNoise(enc, s, rs, actor, opts);
+    addNoise(enc, s, rs, 6, actor, opts);
+    return s;
+  }
   const arcane = enc.nodes.filter((n) => n.type === 'security' && !isOpen(s, n.id) && !nodeState(s, n.id).disarmed);
   if (arcane.length) {
     for (const a of arcane) logDiscovered(s, rs, onUnlock(enc, s, rs, a));
@@ -1156,18 +1183,226 @@ export function castKnock(enc: Encounter, session: Session, rs: Ruleset, nodeId:
   return s;
 }
 
-/** Dispel Magic on a part: ends an Arcane Lock or a magical trap. Anything else is unaffected. */
-export function castDispel(enc: Encounter, session: Session, rs: Ruleset, nodeId: string): Session {
+/**
+ * Dispel Magic on a part: ends a ward on it, an Arcane Lock or a magical trap.
+ * A ward of a higher level than the slot needs a spellcasting ability check
+ * against 10 + its level. Anything else is unaffected.
+ */
+export function castDispel(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, slot = 3, check?: CheckInput): Session {
   const node = getNode(enc, nodeId);
   if (!node) throw new Error(`No node ${nodeId}`);
   if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
   const s = clone(session);
-  if (!isMagical(node) || isOpen(s, nodeId) || nodeState(s, nodeId).disarmed) {
-    pushLog(s, 'info', 'dispel-nothing', `Dispel Magic: nothing on ${node.name} to dispel.`, { nodeId });
+  const A = arcanaOf(rs);
+  const level = Math.max(1, Math.min(9, Math.trunc(Number(slot) || 3)));
+  if (node.ward && !wardState(s, nodeId).ended) {
+    const ws = wardOf(s, node);
+    const name = wardName(node, ws);
+    if (node.ward.level > level) {
+      if (!check) throw new Error(`${name} is stronger than a ${ordinal(level)}-${A.level} ${A.dispel}. Roll a ${A.dispelAbility} check (DC ${dispelDc(node.ward)}).`);
+      const result = rs.resolveCheck(check, dispelDc(node.ward));
+      if (!result.success) {
+        pushLog(s, 'failure', 'dispel-failed', `${A.dispel}: the ${name} on ${node.name} holds. ${result.total} vs DC ${result.dc}.`, { nodeId });
+        s.log.at(-1)!.publicText = `${A.dispel}: the ${name} on ${node.name} holds.`;
+        ws.sensed = true;
+        return s;
+      }
+    }
+    endWard(enc, s, rs, node, `${A.dispel}: the ${name} on ${node.name} unravels.`);
     return s;
   }
-  pushLog(s, 'success', 'dispel', `Dispel Magic: the magic on ${node.name} unravels.`, { nodeId });
+  if (!isMagical(node) || isOpen(s, nodeId) || nodeState(s, nodeId).disarmed) {
+    pushLog(s, 'info', 'dispel-nothing', `${A.dispel}: nothing on ${node.name} to dispel.`, { nodeId });
+    return s;
+  }
+  pushLog(s, 'success', 'dispel', `${A.dispel}: the magic on ${node.name} unravels.`, { nodeId });
   logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  return s;
+}
+
+// ---------------------------------------------------------------- wards (arcana.ts)
+
+const ordinal = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`);
+
+function wardOf(s: Session, node: NetNode): WardState {
+  return (st(s, node).ward ??= {});
+}
+
+/** What players call the ward: its name once identified, otherwise its kind. */
+function wardName(node: NetNode, ws: WardState): string {
+  if (!node.ward) return 'ward';
+  if (ws.identified) return node.ward.name;
+  return node.ward.kind === 'glyph' ? 'glyph' : node.ward.kind === 'veil' ? 'illusion' : 'magical seal';
+}
+
+/** Ends a ward for good. A veil ending shows the part it hid. */
+function endWard(enc: Encounter, s: Session, rs: Ruleset, node: NetNode, text: string) {
+  const ws = wardOf(s, node);
+  ws.ended = true;
+  ws.found = true;
+  delete ws.suppressedUntil;
+  pushLog(s, 'success', 'ward-ended', text, { nodeId: node.id });
+  if (node.ward?.kind === 'veil') revealVeiled(enc, s, rs, node);
+}
+
+function revealVeiled(enc: Encounter, s: Session, rs: Ruleset, node: NetNode) {
+  wardOf(s, node).found = true;
+  const ns = st(s, node);
+  if (!ns.discovered && canBeFound(node, s)) {
+    ns.discovered = true;
+    logDiscovered(s, rs, [node]);
+    if (isOpen(s, node.id)) logDiscovered(s, rs, cascadeDiscover(enc, s, node.id));
+  }
+}
+
+/** A glyph goes off: damage, or every alarm rings. Mutates the cloned session. */
+function fireGlyph(enc: Encounter, s: Session, rs: Ruleset, node: NetNode, actor: string | undefined, opts: Opts) {
+  const w = node.ward!;
+  const ws = wardOf(s, node);
+  ws.fired = true;
+  ws.ended = true;
+  ws.found = true;
+  delete ws.suppressedUntil;
+  const effect = w.effect ?? 'damage';
+  if (effect === 'alarm') {
+    pushLog(s, 'warning', 'glyph-alarm', `GLYPH: a ${w.name} on ${node.name} flares. Every alarm rings out.`, { nodeId: node.id });
+    makeNoise(enc, s, rs, actor, opts);
+    addNoise(enc, s, rs, noiseLimit(rs, enc), actor, opts);
+    return;
+  }
+  const dice = parseDice(w.damage);
+  if (effect === 'none' || !dice) {
+    pushLog(s, 'warning', 'glyph', `GLYPH: a ${w.name} on ${node.name} goes off.${w.note ? ` ${w.note}` : ''}`, { nodeId: node.id });
+    return;
+  }
+  const rolls = rollDice(dice.count, dice.die, opts.rng);
+  const dmg = Math.max(0, rolls.reduce((a, b) => a + b, 0) + dice.plus);
+  const save = w.save ? `, DC ${w.dc} ${w.save} save for half` : '';
+  pushLog(s, 'failure', 'glyph', `GLYPH: a ${w.name} on ${node.name} erupts: ${dmg} ${w.damageType ?? ''} damage (${w.damage})${save}.`.replace('  ', ' '), { nodeId: node.id });
+}
+
+/**
+ * A check against a ward.
+ * find: Investigation against the caster's DC locates a glyph or seal on the part, and sees through any veil on the parts just past it.
+ * identify: Arcana against identifyBase + level names the ward.
+ * unravel: Arcana against the caster's DC ends a glyph or veil, or quiets a seal for a while. A glyph botched by 5 or more goes off.
+ */
+export function wardCheck(
+  enc: Encounter,
+  session: Session,
+  rs: Ruleset,
+  nodeId: string,
+  purpose: WardPurpose,
+  check: CheckInput,
+  opts: Opts = {},
+): { session: Session; result: CheckResult | null } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
+  const s = clone(session);
+  const A = arcanaOf(rs);
+  const w = node.ward && !wardState(s, nodeId).ended ? node.ward : undefined;
+  if (purpose === 'find') {
+    // Roll against the ward if there is one, else against nothing: players can't tell the difference.
+    const targets: NetNode[] = [];
+    if (w && w.kind !== 'veil') targets.push(node);
+    targets.push(...childrenOf(enc, nodeId).filter((c) => veiled(c, s) && canBeFound(c, s)));
+    let found = 0;
+    let result: CheckResult | null = null;
+    for (const t of targets) {
+      const r = rs.resolveCheck(check, t.ward!.dc);
+      result ??= r;
+      if (!r.success) continue;
+      found++;
+      if (t.ward!.kind === 'veil') {
+        pushLog(s, 'success', 'veil-seen', `The ${t.name} was hidden behind an illusion. You see through it.`, { nodeId: t.id });
+        revealVeiled(enc, s, rs, t);
+      } else {
+        const ws = wardOf(s, t);
+        ws.found = true;
+        pushLog(s, 'warning', 'ward-found', t.ward!.kind === 'glyph' ? `You find a faint glyph worked into ${t.name}.` : `You find the traces of a magical seal on ${t.name}.`, { nodeId: t.id });
+      }
+    }
+    if (!found) pushLog(s, 'info', 'ward-none', `You study ${node.name} closely and find nothing unusual.`, { nodeId });
+    return { session: s, result };
+  }
+  if (!w || !wardKnown(s, nodeId)) throw new Error(`Nothing known on ${node.name} to ${purpose === 'identify' ? 'study' : 'unravel'}. Find it first (Investigation or ${A.detect}).`);
+  const ws = wardOf(s, node);
+  if (purpose === 'identify') {
+    const result = rs.resolveCheck(check, identifyDc(rs, w));
+    if (result.success) {
+      ws.identified = true;
+      const word = w.password ? ' It answers to a command word.' : '';
+      pushLog(s, 'success', 'ward-identified', `You recognise the ${w.kind} on ${node.name}: ${w.name}, ${ordinal(w.level)} ${A.level}${w.school ? ` (${w.school})` : ''}.${word}${w.note ? ` ${w.note}` : ''}`, { nodeId });
+      s.log.at(-1)!.publicText = s.log.at(-1)!.text;
+    } else {
+      pushLog(s, 'info', 'ward-unknown', `The pattern on ${node.name} eludes you. ${result.total} vs DC ${result.dc}.`, { nodeId });
+      s.log.at(-1)!.publicText = `The pattern on ${node.name} eludes you.`;
+    }
+    return { session: s, result };
+  }
+  // unravel
+  if (!wardActive(node, s)) throw new Error(`The ${wardName(node, ws)} on ${node.name} is already quiet.`);
+  const result = rs.resolveCheck(check, w.dc);
+  const name = wardName(node, ws);
+  if (result.success) {
+    if (w.kind === 'seal') {
+      ws.suppressedUntil = s.round + A.suppress.unravel;
+      pushLog(s, 'success', 'ward-suppressed', `You pick apart the ${name} on ${node.name}. It falls quiet for ${A.suppress.unravel} rounds.`, { nodeId });
+    } else {
+      endWard(enc, s, rs, node, `You unravel the ${name} on ${node.name}. It fades harmlessly.`);
+    }
+    s.log.at(-1)!.publicText = s.log.at(-1)!.text;
+  } else {
+    recordFailure(s, check.actor);
+    pushLog(s, 'failure', 'ward-unravel-failed', `The ${name} on ${node.name} resists you. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `The ${name} on ${node.name} resists you.`;
+    if (w.kind === 'glyph' && result.margin <= -5) fireGlyph(enc, s, rs, node, check.actor, opts);
+  }
+  return { session: s, result };
+}
+
+/**
+ * Speak a command word at a part. The ward's word quiets it for a minute (a glyph lets you pass);
+ * otherwise it is tried as the part's own password, as the 'password' action does.
+ */
+export function speakWard(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, text: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!nodeState(session, nodeId).discovered) throw new Error('Players have not found that part');
+  const s = clone(session);
+  const said = text.trim().slice(0, 100);
+  if (node.ward && wardActive(node, s) && wordMatches(node.ward, said)) {
+    const rounds = arcanaOf(rs).suppress.word;
+    const ws = wardOf(s, node);
+    ws.suppressedUntil = s.round + rounds;
+    ws.sensed = true;
+    pushLog(s, 'success', 'ward-word', `"${said}": the ${wardName(node, ws)} on ${node.name} dims and lets you pass for ${rounds} rounds.`, { nodeId });
+  } else if (node.password && !attemptBlock(enc, s, nodeId)) {
+    // Not the ward's word: try it as the part's own key or password.
+    return enterPassword(enc, session, rs, nodeId, said);
+  } else {
+    pushLog(s, 'info', 'ward-word-wrong', `"${said}": nothing happens.`, { nodeId });
+  }
+  return s;
+}
+
+/** GM: set a ward's state by hand (found, identified, ended, or suppressed for some rounds). */
+export function gmSetWard(enc: Encounter, session: Session, nodeId: string, patch: Partial<Pick<WardState, 'sensed' | 'found' | 'identified' | 'ended'>> & { suppressRounds?: number }): Session {
+  const node = getNode(enc, nodeId);
+  if (!node?.ward) throw new Error('No ward there');
+  const s = clone(session);
+  const ws = wardOf(s, node);
+  for (const k of ['sensed', 'found', 'identified', 'ended'] as const) if (typeof patch[k] === 'boolean') ws[k] = patch[k];
+  if (typeof patch.suppressRounds === 'number') {
+    if (patch.suppressRounds > 0) ws.suppressedUntil = s.round + Math.min(1000, Math.trunc(patch.suppressRounds));
+    else delete ws.suppressedUntil;
+  }
+  if (node.ward.kind === 'veil' && (ws.found || ws.ended)) {
+    const ns = st(s, node);
+    if (!ns.discovered && canBeFound(node, s) && pathOpen(enc, s, node.id)) ns.discovered = true;
+  }
+  pushLog(s, 'gm', 'gm-ward', `GM: ward on ${node.name} updated.`, { nodeId, gmOnly: true });
   return s;
 }
 
@@ -1684,7 +1919,8 @@ export function lockRules(rs: Ruleset): boolean {
  * is open is open.
  */
 export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Session {
-  const parts = enc.nodes.filter((n) => (n.type === 'directory' || n.type === 'firewall' || n.type === 'root') && !isOpen(session, n.id));
+  // A part barred by a magical seal stays shut: drawing the bolt does not end the magic.
+  const parts = enc.nodes.filter((n) => (n.type === 'directory' || n.type === 'firewall' || n.type === 'root') && !isOpen(session, n.id) && !wardBars(n, session));
   if (!parts.length) return session;
   const s = clone(session);
   const found: NetNode[] = [];
@@ -1692,7 +1928,8 @@ export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Se
     const ns = st(s, n);
     ns.unlocked = true;
     delete ns.decoy;
-    if (!n.hidden || ns.discovered) ns.discovered = true;
+    if ((!n.hidden && !veiled(n, s)) || ns.discovered) ns.discovered = true;
+    if (n.ward?.kind === 'glyph' && wardActive(n, s)) fireGlyph(enc, s, rs, n, undefined, {});
   }
   for (const n of parts) found.push(...cascadeDiscover(enc, s, n.id));
   found.push(...cascadeDiscover(enc, s, entryNode(enc).id));

@@ -80,3 +80,57 @@ export function demoEncounter(ruleset: Ruleset): Encounter {
   ];
   return { ...enc, objectives, loot: 'Three iron-bound chests: 640 gp in mixed coin, a ledger of debts owed by half the city council, and a signet ring of House Vahn.' };
 }
+
+/**
+ * A wizard's coffer that shows off wards: an Arcane Lock on the lid, a Glyph of
+ * Warding on the inner tray, an Alarm on the strap, and a false bottom hidden by
+ * an illusion. Detect Magic, Arcana, Investigation, Knock and Dispel Magic all
+ * have something to do here.
+ */
+export function wardedDemoEncounter(ruleset: Ruleset): Encounter {
+  let enc = createEncounter(ruleset, "Demo: The Archmage's Coffer");
+  enc = { ...enc, nodes: enc.nodes.map((n) => ({ ...n, name: 'Coffer Keyhole', position: { x: 480, y: 0 } })) };
+  const ids: Record<string, string> = { entry: enc.nodes[0]!.id };
+  const specs: Spec[] = [
+    ['strap', 'directory', 'entry', 160, 160, {
+        name: 'Leather Strap',
+        tier: 0,
+        content: 'A buckled strap. Something hums faintly in the buckle.',
+        ward: { kind: 'glyph', power: 'alarm', name: 'Alarm', level: 1, dc: 14, effect: 'alarm', school: 'abjuration' },
+      }],
+    ['lid', 'directory', 'entry', 480, 160, {
+        name: 'Silver Lid Lock',
+        tier: 2,
+        ward: { kind: 'seal', power: 'arcane-lock', name: 'Arcane Lock', level: 2, dc: 15, bonus: 10, school: 'abjuration', password: 'Nyx' },
+      }],
+    ['note', 'data', 'strap', 160, 320, { name: 'Tucked Note', tier: 0, content: 'Apprentice: the coffer answers to the name of my old cat. Do NOT touch the tray.' }],
+    ['tray', 'data', 'lid', 400, 320, {
+        name: 'Inner Tray',
+        tier: 1,
+        content: 'Spell components, neatly labelled, and a ring of brass keys.',
+        ward: { kind: 'glyph', power: 'glyph-of-warding', name: 'Glyph of Warding', level: 3, dc: 15, effect: 'damage', damage: '5d8', damageType: 'thunder', save: 'Dexterity', school: 'abjuration' },
+      }],
+    ['bottom', 'data', 'lid', 600, 320, {
+        name: 'False Bottom',
+        tier: 2,
+        content: 'A slim spellbook bound in grey leather: the archmage\'s travelling book.',
+        ward: { kind: 'veil', power: 'illusory-wall', name: 'Major Image', level: 3, dc: 15, school: 'illusion' },
+      }],
+    ['seal', 'root', 'bottom', 600, 480, {
+        name: 'Sealed Compartment',
+        tier: 2,
+        content: 'The last compartment slides open.',
+        ward: { kind: 'seal', power: 'warding-seal', name: 'Warding seal', level: 5, dc: 15, barrier: true, school: 'abjuration', note: 'Its runes spell a warning: the seal unravels only for a strong dispel.' },
+      }],
+  ];
+  for (const [key, type, parent, x, y, partial = {}] of specs) {
+    const { guardKeys: _g, requiresKeys: _r, ...rest } = partial;
+    const r = addNode(enc, type, { ...rest, parentId: ids[parent], position: { x, y } });
+    enc = r.encounter;
+    ids[key] = r.node.id;
+  }
+  const objectives: Encounter['objectives'] = [
+    { id: 'goal-book', kind: 'open', nodeId: ids.bottom!, label: "Find the archmage's spellbook", rewards: [{ kind: 'loot', title: 'Travelling spellbook', text: 'Holds Arcane Lock, Glyph of Warding, Knock and two spells nobody at the table recognises.' }] },
+  ];
+  return { ...enc, objectives, objectiveMode: 'all' };
+}

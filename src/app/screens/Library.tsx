@@ -3,7 +3,7 @@ import { createEncounter, exportLibrary } from '../../engine';
 import type { Encounter } from '../../engine';
 import { RULESETS, findRuleset } from '../../rulesets';
 import { go } from '../hooks';
-import { demoEncounter } from '../sample';
+import { demoEncounter, wardedDemoEncounter } from '../sample';
 import { deleteRemote } from '../session-store';
 import { deleteEncounter, download, importEncounters, lastExport, markExported, saveEncounter } from '../storage';
 
@@ -69,6 +69,17 @@ export function Library({ encounters }: { encounters: Encounter[] }) {
             }}
           >
             Demo lock
+          </button>
+          <button
+            className="btn"
+            title="A wizard's coffer with an Arcane Lock, a Glyph of Warding, an Alarm and an illusion"
+            onClick={() => {
+              const enc = wardedDemoEncounter(findRuleset(rulesetId)!);
+              saveEncounter(enc);
+              go(`edit/${enc.id}`);
+            }}
+          >
+            Warded demo
           </button>
           <button className="btn" onClick={() => file.current?.click()}>
             Import

@@ -1,3 +1,4 @@
+import type { ArcanaRules } from './arcana';
 import type { CheckInput, ConnectionType, Encounter, NetNode, NodeType, RollMode, Session, SettingValue, TrapTrigger } from './types';
 
 export interface TierDef {
@@ -221,6 +222,8 @@ export interface Ruleset {
   maxCp(intMod: number, proficiency: number): number;
   /** Connection types and what a dive crash does at each. */
   connections: Record<ConnectionType, { label: string; crash: string }>;
+  /** Optional: how this game names and handles wards and detection magic (see arcana.ts). */
+  arcana?: Partial<ArcanaRules>;
 }
 
 /** Fills {placeholders} in a phrase. */
