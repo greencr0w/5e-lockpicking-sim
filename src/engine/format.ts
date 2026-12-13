@@ -2,8 +2,8 @@ import { ENCOUNTER_FORMAT_VERSION, validateGraph } from './encounter';
 import { readPuzzle } from './puzzle';
 import { COMPLICATIONS } from './complications';
 import { readWard } from './arcana';
-import { NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
-import type { Encounter, KeyDef, NetNode, NodeType, Objective, Reward, TrapTrigger } from './types';
+import { CONTROL_EFFECT_KINDS, NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
+import type { ControlEffect, Encounter, KeyDef, NetNode, NodeType, Objective, Reward, TrapTrigger } from './types';
 
 export const EXPORT_KIND_ENCOUNTER = 'eghs-encounter';
 export const EXPORT_KIND_LIBRARY = 'eghs-library';
@@ -131,9 +131,30 @@ function readNode(raw: unknown, i: number): NetNode {
     ...(readPuzzle(raw.puzzle) ? { puzzle: readPuzzle(raw.puzzle) } : {}),
     ...(readWard(raw.ward) ? { ward: readWard(raw.ward) } : {}),
     ...readLockExtras(raw),
+    ...(Array.isArray(raw.extraParentIds) && raw.extraParentIds.length
+      ? { extraParentIds: raw.extraParentIds.map((g, j) => str(g, `${at} route ${j + 2}`)) }
+      : {}),
+    ...(Array.isArray(raw.hiddenRoutes) && raw.hiddenRoutes.length ? { hiddenRoutes: raw.hiddenRoutes.map((g, j) => str(g, `${at} secret route ${j + 1}`)) } : {}),
+    ...(Array.isArray(raw.freeFrom) && raw.freeFrom.length ? { freeFrom: raw.freeFrom.map((g, j) => str(g, `${at} latch ${j + 1}`)) } : {}),
+    ...(typeof raw.requiresCount === 'number' && raw.requiresCount >= 1 ? { requiresCount: Math.floor(raw.requiresCount) } : {}),
+    ...(raw.partner === true ? { partner: true } : {}),
+    ...(raw.lockoutScope === 'section' ? { lockoutScope: 'section' as const } : {}),
+    ...readEffects(raw.effects, at),
     position: { x: num(pos.x ?? 0, `${at} x`), y: num(pos.y ?? 0, `${at} y`) },
     parentId: raw.parentId == null ? null : str(raw.parentId, `${at} parentId`),
   };
+}
+
+function readEffects(raw: unknown, at: string): { effects?: ControlEffect[] } {
+  if (!Array.isArray(raw)) return {};
+  const list: ControlEffect[] = [];
+  raw.forEach((e, j) => {
+    if (!isObj(e)) throw new ImportError(`${at} effect ${j + 1} is not an object`);
+    const kind = str(e.kind, `${at} effect ${j + 1} kind`);
+    if (!(CONTROL_EFFECT_KINDS as readonly string[]).includes(kind)) throw new ImportError(`${at} effect ${j + 1} has unknown kind "${kind}"`);
+    list.push({ kind: kind as ControlEffect['kind'], nodeId: str(e.nodeId, `${at} effect ${j + 1} part`) });
+  });
+  return list.length ? { effects: list } : {};
 }
 
 const TRAITS: Record<'maker' | 'condition' | 'curse', string[]> = {
@@ -233,6 +254,7 @@ export function readEncounter(raw: unknown): Encounter {
     ...(m.objectiveMode === 'any' ? { objectiveMode: 'any' as const } : {}),
     ...readExtras(m),
     ...(m.tutorial === true ? { tutorial: true } : {}),
+    ...(m.resecure === true ? { resecure: true } : {}),
     ...(() => {
       const ids = new Set((m.nodes as unknown[]).filter(isObj).map((n) => n.id).filter((id): id is string => typeof id === 'string'));
       const keys = readKeys(m.keys, ids);

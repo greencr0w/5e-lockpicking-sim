@@ -1,4 +1,4 @@
-import { childrenOf, entryNode, getNode } from './encounter';
+import { childrenOf, entryNode, getNode, isSecretRoute, parentsOf, routeKey } from './encounter';
 import { rollDice } from './dice';
 import type { Rng } from './dice';
 import { getSetting, phrase } from './ruleset';
@@ -10,6 +10,8 @@ import { arcanaOf, dispelDc, identifyDc, parseDice, veiled, wardActive, wardBars
 import type { WardPurpose, WardState } from './arcana';
 import type {
   Boost,
+  ControlEffect,
+  NodeType,
   CheckInput,
   IntelUse,
   ConnectionType,
@@ -78,6 +80,30 @@ export function isOpen(session: Session, id: string): boolean {
   return n.unlocked && !n.decoy;
 }
 
+/** Routes in that count right now: every parent except secret ways in not yet found. */
+export function liveParents(node: NetNode | undefined, session: Session): string[] {
+  if (!node) return [];
+  return parentsOf(node).filter((p) => !isSecretRoute(node, p) || !!session.routesFound?.includes(routeKey(p, node.id)));
+}
+
+/** Children reached from this node by a route that counts right now. */
+function liveChildren(enc: Encounter, id: string, session: Session): NetNode[] {
+  return childrenOf(enc, id).filter((c) => liveParents(c, session).includes(id));
+}
+
+/** Marks secret routes found; returns how many were new. */
+function findRoutes(s: Session, node: NetNode, only?: string): number {
+  let n = 0;
+  for (const p of node.hiddenRoutes ?? []) {
+    if (!isSecretRoute(node, p) || (only && p !== only)) continue;
+    const key = routeKey(p, node.id);
+    if (s.routesFound?.includes(key)) continue;
+    (s.routesFound ??= []).push(key);
+    n++;
+  }
+  return n;
+}
+
 function canBeFound(node: NetNode, session: Session): boolean {
   return !node.membersOnly || session.rank === 'member';
 }
@@ -94,8 +120,12 @@ function triggerOf(rs: Ruleset, node: NetNode): TrapTrigger {
 /** Ids a countermeasure guards: its list, or else its parent and the nodes beside it. */
 export function guardedIds(enc: Encounter, trap: NetNode): string[] {
   if (trap.guards.length) return trap.guards;
-  if (!trap.parentId) return [];
-  return [trap.parentId, ...childrenOf(enc, trap.parentId).filter((n) => n.id !== trap.id).map((n) => n.id)];
+  const out = new Set<string>();
+  for (const p of parentsOf(trap)) {
+    out.add(p);
+    for (const n of childrenOf(enc, p)) if (n.id !== trap.id) out.add(n.id);
+  }
+  return [...out];
 }
 
 function isLive(session: Session, trap: NetNode): boolean {
@@ -167,7 +197,7 @@ function cascadeDiscover(enc: Encounter, session: Session, fromId: string): NetN
     const id = queue.shift()!;
     if (seen.has(id)) continue;
     seen.add(id);
-    for (const child of childrenOf(enc, id)) {
+    for (const child of liveChildren(enc, id, session)) {
       if (concealed(child) || veiled(child, session) || !canBeFound(child, session)) continue;
       const cs = st(session, child);
       if (!cs.discovered) {
@@ -193,16 +223,58 @@ function logDiscovered(s: Session, rs: Ruleset, nodes: NetNode[]) {
   for (const d of nodes) pushLog(s, 'info', 'discovered', rs.messages.discovered(d), { nodeId: d.id });
 }
 
-/** True if every ancestor of the node is really open, so the hacker can reach it. */
+/**
+ * True if some route from the lock face to the part is really open, so the party can
+ * reach it. With one parent that means every part in front is open; where routes
+ * converge, any one open route will do. Same as Genesis Terminal.
+ */
 export function pathOpen(enc: Encounter, session: Session, nodeId: string): boolean {
-  let cur = getNode(enc, nodeId)?.parentId ?? null;
-  const seen = new Set<string>();
-  while (cur && !seen.has(cur)) {
-    seen.add(cur);
-    if (!isOpen(session, cur)) return false;
-    cur = getNode(enc, cur)?.parentId ?? null;
+  const memo = new Map<string, boolean>();
+  const reach = (id: string): boolean => {
+    const known = memo.get(id);
+    if (known !== undefined) return known;
+    memo.set(id, false); // guards against loops in a broken file
+    const node = getNode(enc, id);
+    const parents = liveParents(node, session);
+    const ok = node?.parentId == null || parents.some((p) => isOpen(session, p) && reach(p));
+    memo.set(id, ok);
+    return ok;
+  };
+  return reach(nodeId);
+}
+
+/** Lock games: the `requires` gate is met (all of them, or `requiresCount` of them). */
+export function requiresMet(node: NetNode, session: Session): boolean {
+  const req = node.requires ?? [];
+  if (!req.length) return true;
+  const need = node.requiresCount && node.requiresCount > 0 ? Math.min(node.requiresCount, req.length) : req.length;
+  return req.filter((r) => isOpen(session, r)).length >= need;
+}
+
+/**
+ * True if a Lockout (jamming plate) freezes this part. A whole-lock jam freezes
+ * everything; a section jam only the parts below its parent(s).
+ */
+export function lockedOut(enc: Encounter, session: Session, nodeId: string): boolean {
+  if (!session.lockout) return false;
+  const trap = getNode(enc, session.lockout.nodeId);
+  if (!trap || trap.lockoutScope !== 'section') return true;
+  return lockoutSection(enc, trap).has(nodeId);
+}
+
+/** Parts a section lockout freezes: everything below the lockout's parent(s). */
+export function lockoutSection(enc: Encounter, trap: NetNode): Set<string> {
+  const out = new Set<string>();
+  const queue = [...parentsOf(trap)];
+  while (queue.length) {
+    const id = queue.shift()!;
+    for (const c of childrenOf(enc, id)) {
+      if (out.has(c.id)) continue;
+      out.add(c.id);
+      queue.push(c.id);
+    }
   }
-  return true;
+  return out;
 }
 
 /** A Security Daemon is active while any armed daemon is not hacked. */
@@ -273,7 +345,9 @@ export type AttemptBlock =
   | 'destroyed'
   | 'puzzle'
   | 'planning'
-  | 'warded';
+  | 'warded'
+  /** A two-person part: someone else must hold it first (the Help action). */
+  | 'partner';
 
 /** Why a node can't be hacked right now, or null if it can. */
 export function attemptBlock(enc: Encounter, session: Session, nodeId: string, actor?: string): AttemptBlock | null {
@@ -286,10 +360,11 @@ export function attemptBlock(enc: Encounter, session: Session, nodeId: string, a
   if (session.planning?.active) return 'planning';
   if (node.type === 'threat') return 'threat';
   if (!pathOpen(enc, session, nodeId)) return 'parent-locked';
-  if ((node.requires ?? []).some((r) => !isOpen(session, r))) return 'requires-open';
+  if (!requiresMet(node, session)) return 'requires-open';
   if (puzzleWaiting(node, ns)) return 'puzzle';
   if (wardBars(node, session)) return 'warded';
-  if (session.lockout) return 'locked-out';
+  if (lockedOut(enc, session, nodeId)) return 'locked-out';
+  if (node.partner && !ns.edge?.from.includes('help from')) return 'partner';
   const h = hackerFor(session, actor);
   if (h && h.status !== 'connected') return 'disconnected';
   return null;
@@ -309,6 +384,7 @@ function onUnlock(enc: Encounter, s: Session, rs: Ruleset, node: NetNode): NetNo
   ns.unlocked = true;
   delete ns.decoy;
   delete ns.edge;
+  s.openOrder = [...(s.openOrder ?? []).filter((id) => id !== node.id), node.id];
   if (!isCountermeasure(node.type) && node.type !== 'entry' && node.type !== 'root') s.lastOpened = node.id;
   // A glyph goes off as the part it guards opens.
   if (node.ward?.kind === 'glyph' && wardActive(node, s)) fireGlyph(enc, s, rs, node, undefined, {});
@@ -348,6 +424,11 @@ function onUnlock(enc: Encounter, s: Session, rs: Ruleset, node: NetNode): NetNo
         }
       }
       say(s, rs, 'success', 'reveal', { count: found.length }, { nodeId: node.id });
+      const routes = enc.nodes.reduce((sum, n) => sum + findRoutes(s, n), 0);
+      if (routes) {
+        pushLog(s, 'success', 'routes-found', `Inspecting also shows ${routes} secret way${routes === 1 ? '' : 's'} in.`, { nodeId: node.id });
+        found.push(...discoverFromAllOpen(enc, s));
+      }
       break;
     }
     case 'diagnose':
@@ -358,6 +439,15 @@ function onUnlock(enc: Encounter, s: Session, rs: Ruleset, node: NetNode): NetNo
   found.push(...cascadeDiscover(enc, s, node.id));
   // Keys lying in parts that were never locked are picked up as those parts come into reach.
   for (const f of found) if (isOpen(s, f.id)) collectKeys(enc, s, f);
+  // One-way latches: from this side they simply lift.
+  // Checked from the part just opened and from any already-open part that has just come into reach.
+  for (const from of [node, ...found.filter((f) => isOpen(s, f.id))]) {
+    for (const c of liveChildren(enc, from.id, s)) {
+      if (!c.freeFrom?.includes(from.id) || isOpen(s, c.id) || !isOpen(s, from.id)) continue;
+      pushLog(s, 'success', 'latch-free', `From this side, ${c.name} opens with a flick of the latch.`, { nodeId: c.id });
+      found.push(c, ...onUnlock(enc, s, rs, c));
+    }
+  }
   return found;
 }
 
@@ -480,6 +570,8 @@ export function enterPassword(enc: Encounter, session: Session, rs: Ruleset, nod
   const s = clone(session);
   const ok = !!node.password && node.password.trim().toLowerCase() === text.trim().toLowerCase();
   if (ok) {
+    const word = text.trim();
+    if (!(s.knownPasswords ?? []).some((k) => k.toLowerCase() === word.toLowerCase())) s.knownPasswords = [...(s.knownPasswords ?? []), word].slice(-20);
     say(s, rs, 'success', 'passwordOk', { name: node.name }, { nodeId });
     logDiscovered(s, rs, onUnlock(enc, s, rs, node));
   } else {
@@ -727,6 +819,8 @@ function traceFinal(enc: Encounter, s: Session, rs: Ruleset, opts: Opts) {
   } else if (effect === 'lockout') {
     for (const h of Object.values(s.hackers)) h.status = 'locked-out';
     say(s, rs, 'failure', 'traceLockout', { name: node.name }, { nodeId: node.id });
+    // While the party is away, the owners find what was tampered with.
+    resecure(enc, s);
   } else if (effect === 'custom') {
     pushLog(s, 'failure', 'traceCustom', node.content || `${node.name} completes.`, { nodeId: node.id });
   } else {
@@ -972,6 +1066,95 @@ export function useControl(enc: Encounter, session: Session, rs: Ruleset, nodeId
   const h = hackerFor(s, actor);
   say(s, rs, 'success', 'controlUsed', { name: node.name, hacker: h?.name ?? 'Hacker', effect: ns.decoy ? 'Command accepted.' : node.content || 'Command accepted.' }, { nodeId });
   if (ns.decoy) pushLog(s, 'gm', 'decoy-control', `Decoy: ${node.name} did nothing.`, { nodeId, gmOnly: true });
+  else for (const e of node.effects ?? []) applyEffect(enc, s, rs, node, e);
+  return s;
+}
+
+/** One effect of a mechanism on another part. Same as Genesis Terminal. */
+function applyEffect(enc: Encounter, s: Session, rs: Ruleset, control: NetNode, e: ControlEffect) {
+  const target = getNode(enc, e.nodeId);
+  if (!target || target.id === control.id) return;
+  const ts = st(s, target);
+  switch (e.kind) {
+    case 'open':
+      if (isOpen(s, target.id) || target.type === 'threat') return;
+      pushLog(s, 'success', 'effect-open', `${control.name}: ${target.name} opens.`, { nodeId: target.id });
+      logDiscovered(s, rs, onUnlock(enc, s, rs, target));
+      return;
+    case 'disarm':
+      if (!isCountermeasure(target.type) || ts.disarmed) return;
+      ts.disarmed = true;
+      if (s.trace?.nodeId === target.id) s.trace = null;
+      if (s.purge?.nodeId === target.id) s.purge = null;
+      if (s.patrolsBehind) s.patrolsBehind = s.patrolsBehind.filter((c) => c.nodeId !== target.id);
+      if (s.purgesBehind) s.purgesBehind = s.purgesBehind.filter((c) => c.nodeId !== target.id);
+      promoteTimers(s);
+      if (s.lockout?.nodeId === target.id) s.lockout = null;
+      pushLog(s, 'success', 'effect-disarm', `${control.name}: ${ts.discovered ? target.name : 'something inside'} goes still.`, { nodeId: target.id });
+      return;
+    case 'reveal': {
+      const before = ts.discovered;
+      ts.discovered = true;
+      const routes = findRoutes(s, target);
+      if (!before || routes) pushLog(s, 'success', 'effect-reveal', `${control.name}: ${target.name} comes into view${routes ? ', with a hidden way in' : ''}.`, { nodeId: target.id });
+      logDiscovered(s, rs, discoverFromAllOpen(enc, s));
+      return;
+    }
+    case 'lock':
+      if (!ts.unlocked || target.type === 'entry' || ts.broken) return;
+      lockAgain(s, target);
+      pushLog(s, 'warning', 'effect-lock', `${control.name}: ${target.name} locks again.`, { nodeId: target.id });
+      return;
+  }
+}
+
+/** Locks an open part again. Parts behind it stay as they are but can't be reached through it. */
+function lockAgain(s: Session, node: NetNode) {
+  const ns = st(s, node);
+  ns.discovered = true;
+  ns.unlocked = false;
+  delete ns.decoy;
+  delete ns.checkPassed;
+  if (node.type === 'root') s.root = false;
+  s.openOrder = (s.openOrder ?? []).filter((id) => id !== node.id);
+  if (s.lastOpened === node.id) delete s.lastOpened;
+}
+
+/** Part types the owners can lock again: pins, wards, bolts and boxes, not the face, specials or traps. */
+const RESECURABLE = new Set<NodeType>(['directory', 'firewall', 'root', 'data', 'control', 'skill']);
+
+/**
+ * Re-securing: once the watch is roused, the owners lock the last part the party opened,
+ * preferring one with parts behind it (so a way in closes). Another open route still works.
+ */
+function resecure(enc: Encounter, s: Session) {
+  if (!enc.resecure) return;
+  const order = [...(s.openOrder ?? [])].reverse();
+  const ok = (id: string) => {
+    const n = getNode(enc, id);
+    return !!n && RESECURABLE.has(n.type) && n.locked && isOpen(s, id) && !nodeState(s, id).broken;
+  };
+  const id = order.find((x) => ok(x) && childrenOf(enc, x).length > 0) ?? order.find(ok);
+  const node = id ? getNode(enc, id) : undefined;
+  if (!node) return;
+  lockAgain(s, node);
+  pushLog(s, 'warning', 'resecure', `The owners re-secure ${node.name}. It is locked again${childrenOf(enc, node.id).length ? '; the way through it is shut' : ''}.`, { nodeId: node.id });
+}
+
+/** GM: mark a secret way in found (or hidden again). */
+export function gmSetRouteFound(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, parentId: string, found: boolean): Session {
+  const node = getNode(enc, nodeId);
+  if (!node || !isSecretRoute(node, parentId)) throw new Error('No such secret route');
+  const s = clone(session);
+  const key = routeKey(parentId, nodeId);
+  if (found) {
+    findRoutes(s, node, parentId);
+    pushLog(s, 'gm', 'gm-route', `GM: a secret way into ${node.name} is found.`, { nodeId });
+    logDiscovered(s, rs, discoverFromAllOpen(enc, s));
+  } else {
+    s.routesFound = (s.routesFound ?? []).filter((k) => k !== key);
+    pushLog(s, 'gm', 'gm-route', `GM: the secret way into ${node.name} is hidden again.`, { nodeId, gmOnly: true });
+  }
   return s;
 }
 
@@ -995,8 +1178,12 @@ export function search(enc: Encounter, session: Session, rs: Ruleset, term: stri
             (n.name.toLowerCase().includes(q) || n.content.toLowerCase().includes(q)),
         );
   for (const n of found) st(s, n).discovered = true;
+  let routes = 0;
+  if (q.length >= 2) for (const n of enc.nodes) if (n.name.toLowerCase().includes(q) && nodeState(s, n.id).discovered) routes += findRoutes(s, n);
+  if (routes) found.push(...discoverFromAllOpen(enc, s));
   if (found.length) say(s, rs, 'success', 'searchFound', { term, names: found.map((n) => n.name).join(', ') });
-  else say(s, rs, 'info', 'searchNothing', { term });
+  else if (!routes) say(s, rs, 'info', 'searchNothing', { term });
+  if (routes) pushLog(s, 'success', 'routes-found', `That turns up ${routes} secret way${routes === 1 ? '' : 's'} in.`);
   return { session: s, found };
 }
 
@@ -1166,7 +1353,7 @@ export function reconcileSession(enc: Encounter, session: Session, rs?: Ruleset)
   s.copied = s.copied.filter((id) => ids.has(id));
   for (const n of enc.nodes) {
     if (!s.nodes[n.id]) {
-      const parentOpen = n.parentId ? isOpen(s, n.parentId) && nodeState(s, n.parentId).discovered : true;
+      const parentOpen = n.parentId ? liveParents(n, s).some((p) => isOpen(s, p) && nodeState(s, p).discovered) : true;
       s.nodes[n.id] = {
         discovered: n.type === 'entry' || (!concealed(n) && canBeFound(n, s) && (n.visibleAtStart || parentOpen)),
         unlocked: n.type === 'entry' || !n.locked,
@@ -1209,9 +1396,16 @@ export function searchTraps(enc: Encounter, session: Session, rs: Ruleset, nodeI
       )
     : [];
   for (const c of hidden) st(s, c).discovered = true;
+  // Secret ways in that start here: a loose panel, a latch behind the tapestry.
+  let routes = 0;
+  if (isOpen(s, nodeId)) for (const c of childrenOf(enc, nodeId)) if (isSecretRoute(c, nodeId) && check.total >= hiddenDc(c)) routes += findRoutes(s, c, nodeId);
+  if (routes) {
+    pushLog(s, 'success', 'routes-found', `HIDDEN: searching ${node.name} turns up a secret way through${routes > 1 ? ` (${routes})` : ''}.`, { nodeId });
+    logDiscovered(s, rs, discoverFromAllOpen(enc, s));
+  }
   if (found.length) pushLog(s, 'warning', 'traps-found', `You find a trap on ${node.name}: ${found.map((t) => t.name).join(', ')}.`, { nodeId });
   if (hidden.length) pushLog(s, 'success', 'hidden-found', `HIDDEN: searching ${node.name} turns up ${hidden.map((c) => c.name).join(', ')}.`, { nodeId });
-  if (!found.length && !hidden.length) pushLog(s, 'info', 'traps-none', `You search ${node.name} and find ${isOpen(s, nodeId) ? 'nothing hidden' : 'no traps'}.`, { nodeId });
+  if (!found.length && !hidden.length && !routes) pushLog(s, 'info', 'traps-none', `You search ${node.name} and find ${isOpen(s, nodeId) ? 'nothing hidden' : 'no traps'}.`, { nodeId });
   for (const c of hidden) {
     if (!isOpen(s, c.id)) continue;
     collectKeys(enc, s, c);
@@ -1660,6 +1854,7 @@ export function addNoise(enc: Encounter, s: Session, rs: Ruleset, amount: number
     pushLog(s, 'warning', 'watch-alerted', 'Too much noise. Somewhere above, the watch stirs: alarms ring and patrols set out.');
     const walking = s.trace;
     makeNoise(enc, s, rs, actor, opts);
+    resecure(enc, s);
     if (walking && patrolRules(rs)) {
       const node = getNode(enc, walking.nodeId)!;
       shiftCountdown(rs, enc, walking, -2);
@@ -2411,7 +2606,7 @@ export function scout(enc: Encounter, session: Session, rs: Ruleset, check: Chec
 
 export function revealCandidates(enc: Encounter, session: Session): NetNode[] {
   return enc.nodes.filter(
-    (n) => !nodeState(session, n.id).discovered && !concealed(n) && !n.membersOnly && !!n.parentId && nodeState(session, n.parentId).discovered,
+    (n) => !nodeState(session, n.id).discovered && !concealed(n) && !n.membersOnly && liveParents(n, session).some((p) => nodeState(session, p).discovered),
   );
 }
 
@@ -2584,19 +2779,34 @@ function fireOpenTraps(enc: Encounter, s: Session, rs: Ruleset, node: NetNode) {
   }
 }
 
-/** Closed parts between the lock face and this one, nearest first. */
-function closedAncestors(enc: Encounter, session: Session, nodeId: string): NetNode[] {
-  const out: NetNode[] = [];
-  let cur = getNode(enc, nodeId)?.parentId ?? null;
-  const seen = new Set<string>();
-  while (cur && !seen.has(cur)) {
-    seen.add(cur);
-    const n = getNode(enc, cur);
-    if (!n) break;
-    if (!isOpen(session, cur)) out.push(n);
-    cur = n.parentId;
+/**
+ * The closed pins and wards in front of a part along one route where nothing else is shut,
+ * outermost first; [] when a route is already open; null when every route has a shut bolt
+ * or box in the way.
+ */
+function pinsInFront(enc: Encounter, session: Session, nodeId: string, seen = new Set<string>()): NetNode[] | null {
+  if (seen.has(nodeId)) return null;
+  seen.add(nodeId);
+  const node = getNode(enc, nodeId);
+  if (!node?.parentId) return [];
+  let best: NetNode[] | null = null;
+  for (const pid of liveParents(node, session)) {
+    const p = getNode(enc, pid);
+    if (!p) continue;
+    let route: NetNode[] | null = null;
+    if (isOpen(session, pid)) route = pathOpen(enc, session, pid) ? [] : pinsInFront(enc, session, pid, seen);
+    else if (p.type === 'directory' || p.type === 'firewall') {
+      const before = pinsInFront(enc, session, pid, seen);
+      route = before ? [...before, p] : null;
+    }
+    if (route && (!best || route.length < best.length)) best = route;
   }
-  return out;
+  return best;
+}
+
+/** Closed parts in front of this one on the easiest route a key or hammer can take, nearest first. */
+function closedAncestors(enc: Encounter, session: Session, nodeId: string): NetNode[] {
+  return [...(pinsInFront(enc, session, nodeId) ?? [])].reverse();
 }
 
 /** This part and the pins, wards and bolts behind it, in order: one lock, one keyhole. */
@@ -2614,7 +2824,7 @@ export function lockChain(enc: Encounter, nodeId: string): string[] {
 
 /** Pins and wards in front of a part don't stop a key or a hammer; a shut bolt or box does. */
 function onlyPinsInFront(enc: Encounter, session: Session, nodeId: string): boolean {
-  return closedAncestors(enc, session, nodeId).every((a) => a.type === 'directory' || a.type === 'firewall');
+  return pinsInFront(enc, session, nodeId) !== null;
 }
 
 export type KeyBlock = AttemptBlock | 'no-keyway' | 'arcane';
@@ -2729,14 +2939,14 @@ export function helpPick(enc: Encounter, session: Session, rs: Ruleset, nodeId: 
   if (!node) throw new Error(`No node ${nodeId}`);
   if (isCountermeasure(node.type) || node.type === 'threat' || node.type === 'entry') throw new Error('Only lock parts can be helped with');
   const block = attemptBlock(enc, session, nodeId, actor);
-  if (block) throw new Error(`Cannot help with ${node.name}: ${block}`);
+  if (block && block !== 'partner') throw new Error(`Cannot help with ${node.name}: ${block}`);
   const ns = nodeState(session, nodeId);
   if (ns.edge?.from.includes('help from')) throw new Error(`Someone is already helping with ${node.name}`);
   const s = clone(session);
   const name = hackerFor(s, actor)?.name ?? 'Someone';
   const e = st(s, node);
   e.edge = mergeBoost(e.edge, { advantage: true, from: `help from ${name}` });
-  pushLog(s, 'info', 'help', `${name} steadies the tension wrench on ${node.name}. The next pick on it has advantage.`, { nodeId });
+  pushLog(s, 'info', 'help', node.partner ? `${name} holds ${node.name} steady. Someone else can work it now, with advantage.` : `${name} steadies the tension wrench on ${node.name}. The next pick on it has advantage.`, { nodeId });
   void rs;
   return s;
 }

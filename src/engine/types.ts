@@ -134,8 +134,33 @@ export interface NetNode {
   /** Lock games: acid vials, the contents this one ruins. Missing or empty = every Contents part. */
   ruins?: string[];
   position: Position;
-  /** Exactly one parent. Only the entry node has none. */
+  /** Main parent. Only the entry node has none. */
   parentId: string | null;
+  /**
+   * More routes in: other parents this part also hangs off (two ways in: pick the lock or
+   * lift the hinges). Reachable once any one route is open. Same as Genesis Terminal.
+   */
+  extraParentIds?: string[];
+  /** Secret ways in: extra routes (ids from extraParentIds) that don't count, and aren't shown, until found. */
+  hiddenRoutes?: string[];
+  /** Lock games: needs only this many of `requires` open (any 2 of 3). Missing: all of them. */
+  requiresCount?: number;
+  /** Lock games: two-person part. It can only be picked while someone else holds it (the Help action). */
+  partner?: boolean;
+  /** Lock games: one-way latch. Reached from one of these parents, it opens freely (from the far side). */
+  freeFrom?: string[];
+  /** Jamming plate (lockout) only: 'section' jams only the parts below it. Unset: the whole lock. */
+  lockoutScope?: 'section';
+  /** Mechanism (control) only: what working it does to other parts. */
+  effects?: ControlEffect[];
+}
+
+export const CONTROL_EFFECT_KINDS = ['open', 'disarm', 'reveal', 'lock'] as const;
+export type ControlEffectKind = (typeof CONTROL_EFFECT_KINDS)[number];
+/** open: opens the part with no check. disarm: switches a trap off. reveal: shows the part and any secret ways into it. lock: locks it again. */
+export interface ControlEffect {
+  kind: ControlEffectKind;
+  nodeId: string;
 }
 
 /** DMG object stats: armor class, hit points, an optional damage threshold. Fragile: smashing it ruins the contents in it. */
@@ -306,6 +331,8 @@ export interface Encounter {
   tutorial?: boolean;
   /** Lock games: keys the party can find or start with. */
   keys?: KeyDef[];
+  /** Re-securing: when the watch is alerted (or the party has to slip away), the owners lock the last part opened again. */
+  resecure?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -502,4 +529,10 @@ export interface Session {
   patrolsBehind?: Countdown[];
   /** Other acid vials eating through behind the soonest one (which is `purge`). */
   purgesBehind?: PurgeState[];
+  /** Secret routes found so far, as "parentId>childId". */
+  routesFound?: string[];
+  /** Parts in the order they were opened (latest last), for re-securing. */
+  openOrder?: string[];
+  /** Keys and command words that worked, to try on other parts. */
+  knownPasswords?: string[];
 }
