@@ -36,6 +36,7 @@ const TRIGGER_LABEL: Record<TrapTrigger, string> = {
   threshold: 'Failure threshold reached (anywhere)',
   manual: 'Only when the GM fires it',
   start: 'As soon as the party reaches the lock',
+  open: 'When a guarded part opens, however it opens',
 };
 
 const VARIANTS: Partial<Record<NetNode['type'], { label: string; options: [string, string][] }>> = {

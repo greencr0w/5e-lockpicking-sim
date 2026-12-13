@@ -181,8 +181,10 @@ export function deleteNode(enc: Encounter, id: string): Encounter {
   if (node.type === 'entry') throw new Error('Entry cannot be deleted');
   const entryId = entryNode(enc).id;
   const objectives = enc.objectives?.filter((o) => o.nodeId !== id);
+  // Keys stop fitting a part that is gone, and are no longer found in it.
+  const keys = enc.keys?.map((k) => ({ ...k, fits: k.fits.filter((f) => f !== id), ...(k.foundIn === id ? { foundIn: null } : {}) }));
   return touch(
-    objectives ? { ...enc, objectives } : enc,
+    { ...enc, ...(objectives ? { objectives } : {}), ...(keys ? { keys } : {}) },
     enc.nodes
       .filter((n) => n.id !== id)
       .map((n) => ({
@@ -190,6 +192,7 @@ export function deleteNode(enc: Encounter, id: string): Encounter {
         parentId: n.parentId === id ? entryId : n.parentId,
         guards: n.guards.filter((g) => g !== id),
         ...(n.requires ? { requires: n.requires.filter((g) => g !== id) } : {}),
+        ...(n.ruins ? { ruins: n.ruins.filter((g) => g !== id) } : {}),
       })),
   );
 }

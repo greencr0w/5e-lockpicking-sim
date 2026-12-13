@@ -1,5 +1,5 @@
 import { getNode } from './encounter';
-import { CURSE_DC, nodeDcNow, planningRules, revealCandidates, objectiveDone, objectiveLabel, attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, lockCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn } from './session';
+import { CURSE_DC, nodeDcNow, planningRules, revealCandidates, objectiveDone, objectiveLabel, attemptBlock, canRootOpen, canSearch, daemonActive, distractAfter, distractDc, distractRounds, guardedIds, lockRules, partsOpen, patrolRules, lockCondition, anyCurse, lockMaker, needsTreatment, noiseLimit, nodeState, pickBreakageOn, keyBlock, canRelock, takeTimeRounds, isKeepObjective, partsNeedingTreatment, cutKeyDc } from './session';
 import { puzzleView } from './puzzle';
 import { wardView } from './arcana';
 import type { WardView } from './arcana';
@@ -7,7 +7,7 @@ import type { PuzzleView } from './puzzle';
 import { getSetting } from './ruleset';
 import type { Ruleset, SituationModifier } from './ruleset';
 import { isCountermeasure } from './types';
-import type { Boost, ConnectionType, Countdown, Encounter, HackerState, LogEntry, NodeType, Objective, Reward, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
+import type { Boost, ConnectionType, Countdown, Encounter, HackerState, HeldKey, KeyDef, LogEntry, NodeType, Objective, ObjectStats, Reward, Position, Puzzle, Session, ThreatState, TrapTrigger } from './types';
 
 /** GM-only facts about a node. Never present in a player's view. */
 export interface GmNodeInfo {
@@ -26,6 +26,12 @@ export interface GmNodeInfo {
   content: string;
   /** Lock games: the whole puzzle, answer included. */
   puzzle?: Puzzle;
+  /** Lock games: this part's own curse, DC to find it when concealed, and its own timer length. */
+  curse?: string;
+  searchDc?: number;
+  rounds?: number;
+  /** Keys that fit this part. */
+  keys?: string[];
 }
 
 /** One node as a viewer may see it. */
@@ -64,6 +70,23 @@ export interface ViewNode {
   listened?: boolean;
   /** A ward on this part, once players know it is there (the GM always sees it, password included). */
   ward?: WardView;
+  /** Lock games: a key can be tried here now. */
+  keyable?: boolean;
+  /** Lock games: a wax impression can be taken here now. */
+  impressionable?: boolean;
+  /** Lock games: this part's own maker's mark and condition (when it differs from the lock's). */
+  maker?: string;
+  condition?: string;
+  /** Lock games: this part must be thawed or drained first. */
+  needsTreatment?: 'frozen' | 'flooded' | null;
+  /** Situation modifiers that always apply to picks here (rusted, oiled), ticked for the picker. */
+  autoModifiers?: string[];
+  /** Lock games: it can be smashed. Players see the damage dealt; the GM sees the stats. */
+  breakable?: { damage: number } & Partial<ObjectStats>;
+  broken?: boolean;
+  relocked?: boolean;
+  /** Lock games: open, and the party could lock it again behind them. */
+  canRelock?: boolean;
   gm?: GmNodeInfo;
 }
 
@@ -135,6 +158,18 @@ export interface View {
   deck?: { drawn: { card: string; round: number; text: string }[]; left: number; every: number } | null;
   /** A complication waiting for the next pick. */
   nextCheck?: Boost | null;
+  /** Lock games: keys the party holds, and parts they have a wax impression of (with the DC to cut a key). */
+  keyring?: HeldKey[];
+  impressions?: { id: string; name: string; dc: number }[];
+  /** GM only: every key in the encounter. */
+  keys?: KeyDef[];
+  /** Other patrols on their way and other vials eating through, behind the nearest. */
+  patrolsBehind?: ViewCountdown[];
+  purgesBehind?: ViewCountdown[];
+  /** Rounds a patient pick takes (0 = off). */
+  takeTimeRounds?: number;
+  /** Parts with their own frozen or flooded condition still to see to. */
+  partsToTreat?: { id: string; name: string; need: 'frozen' | 'flooded' }[];
 }
 
 export interface ViewObjective {
@@ -142,6 +177,9 @@ export interface ViewObjective {
   kind: Objective['kind'];
   label: string;
   done: boolean;
+  /** A condition to keep ("spring no traps"): broken once it fails. */
+  keep?: boolean;
+  broken?: boolean;
   hidden?: boolean;
   rewards?: Reward[];
 }
@@ -226,6 +264,21 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
       }
       const wv = wardView(n, session, gm);
       if (wv) v.ward = wv;
+      if (lockRules(ruleset)) {
+        const kb = keyBlock(enc, session, ruleset, n.id);
+        if (kb === null) v.keyable = true;
+        if ((kb === null || kb === 'already-open' || kb === 'arcane') && !(session.impressions ?? []).includes(n.id)) v.impressionable = true;
+        if (n.maker) v.maker = n.maker;
+        if (n.condition) v.condition = n.condition;
+        const need = needsTreatment(ruleset, enc, session, n);
+        if (need) v.needsTreatment = need;
+        const cond = lockCondition(ruleset, enc, n);
+        if (cond === 'rusted' || cond === 'oiled') v.autoModifiers = [cond];
+        if (n.object) v.breakable = gm ? { ...n.object, damage: ns.damage ?? 0 } : { damage: ns.damage ?? 0 };
+        if (ns.broken) v.broken = true;
+        if (ns.relocked) v.relocked = true;
+        if (canRelock(enc, session, n.id)) v.canRelock = true;
+      }
       if (gm) {
         v.gm = {
           discovered: ns.discovered,
@@ -240,6 +293,10 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
           guards: isCountermeasure(n.type) ? guardedIds(enc, n) : [],
           content: n.content,
           ...(n.puzzle ? { puzzle: { ...n.puzzle } } : {}),
+          ...(n.curse ? { curse: n.curse } : {}),
+          ...(n.hidden ? { searchDc: n.searchDc ?? 15 } : {}),
+          ...(n.rounds ? { rounds: n.rounds } : {}),
+          ...((enc.keys ?? []).some((k) => k.fits.includes(n.id)) ? { keys: (enc.keys ?? []).filter((k) => k.fits.includes(n.id)).map((k) => k.name) } : {}),
         };
         if (!ns.discovered) v.hackable = false;
       }
@@ -299,7 +356,7 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     maker: lockMaker(ruleset, enc),
     condition: lockCondition(ruleset, enc),
     needsTreatment: needsTreatment(ruleset, enc, session),
-    curse: gm || session.mimicAwake || session.curseKnown ? lockCurse(ruleset, enc) : 'none',
+    curse: gm || session.mimicAwake || session.curseKnown ? anyCurse(ruleset, enc) : 'none',
     curseKnown: !!session.curseKnown,
     ...(ruleset.settings.some((d) => d.key === 'curse') ? { curseDc: CURSE_DC } : {}),
     timingBar: !!enc.timingBar,
@@ -314,12 +371,28 @@ export function buildView(enc: Encounter, session: Session, ruleset: Ruleset, op
     ...(enc.loot && (gm || session.complete || (!enc.objectives?.length && (session.root || enc.nodes.some((n) => n.type === 'root' && nodeState(session, n.id).unlocked)))) ? { loot: enc.loot } : {}),
     objectives: (enc.objectives ?? [])
       .map((o) => {
-        const done = (session.objectivesDone ?? []).includes(o.id) || objectiveDone(enc, session, o);
-        return { id: o.id, kind: o.kind, label: objectiveLabel(enc, o), done, ...(o.hidden ? { hidden: true } : {}), ...((done || gm) && o.rewards?.length ? { rewards: o.rewards.map((r) => ({ ...r })) } : {}) };
+        const keep = isKeepObjective(o);
+        const broken = keep && (session.objectivesBroken ?? []).includes(o.id);
+        const done = keep ? !broken && objectiveDone(enc, session, o) : (session.objectivesDone ?? []).includes(o.id) || objectiveDone(enc, session, o);
+        // A kept condition only pays out with the win.
+        const paid = keep ? done && !!session.complete : done;
+        return { id: o.id, kind: o.kind, label: objectiveLabel(enc, o), done, ...(keep ? { keep: true, broken } : {}), ...(o.hidden ? { hidden: true } : {}), ...((paid || gm) && o.rewards?.length ? { rewards: o.rewards.map((r) => ({ ...r })) } : {}) };
       })
       .filter((o) => gm || !o.hidden || o.done),
     complete: session.complete ?? null,
-    autoModifiers: ruleset.modifiers(enc).filter((m) => m.id === 'rusted' || m.id === 'oiled').map((m) => m.id),
+    ...(session.keyring?.length ? { keyring: session.keyring.map((k) => ({ ...k, fits: gm ? [...k.fits] : [] })) } : {}),
+    ...(session.impressions?.length
+      ? { impressions: session.impressions.map((id) => { const n = getNode(enc, id); return { id, name: n?.name ?? '?', dc: n ? cutKeyDc(ruleset, enc, n) : 15 }; }) }
+      : {}),
+    ...(gm && enc.keys?.length ? { keys: enc.keys.map((k) => ({ ...k, fits: [...k.fits] })) } : {}),
+    ...(session.patrolsBehind?.length ? { patrolsBehind: session.patrolsBehind.map((c) => countdown(c)!) } : {}),
+    ...(session.purgesBehind?.length ? { purgesBehind: session.purgesBehind.map((c) => countdown(c)!) } : {}),
+    ...(lockRules(ruleset) ? { takeTimeRounds: takeTimeRounds(ruleset, enc) } : {}),
+    ...(() => {
+      const parts = lockRules(ruleset) ? partsNeedingTreatment(ruleset, enc, session).filter((n) => gm || nodeState(session, n.id).discovered) : [];
+      return parts.length ? { partsToTreat: parts.map((n) => ({ id: n.id, name: n.name, need: needsTreatment(ruleset, enc, session, n)! })) } : {};
+    })(),
+    autoModifiers: ['rusted', 'oiled'].includes(lockCondition(ruleset, enc)) ? [lockCondition(ruleset, enc)] : [],
     ...(patrols && session.trace
       ? {
           patrol: {

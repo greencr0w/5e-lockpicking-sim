@@ -3,7 +3,7 @@ import { rollDice } from './dice';
 import type { Rng } from './dice';
 import { getSetting, phrase } from './ruleset';
 import type { CheckResult, PhraseKey, Ruleset } from './ruleset';
-import { NODE_CATEGORY, isCountermeasure } from './types';
+import { KEEP_OBJECTIVES, NODE_CATEGORY, isCountermeasure } from './types';
 import { EDGE_TRIES, checkAnswer, isArcanePuzzle, maxHints } from './puzzle';
 import { COMPLICATIONS } from './complications';
 import { arcanaOf, dispelDc, identifyDc, parseDice, veiled, wardActive, wardBars, wardKnown, wardState, wordMatches } from './arcana';
@@ -20,7 +20,9 @@ import type {
   LogKind,
   NetNode,
   NodeState,
+  HeldKey,
   Objective,
+  PurgeState,
   Session,
   ThreatState,
   TimeMode,
@@ -243,6 +245,8 @@ export function startSession(enc: Encounter, ruleset: Ruleset, now = new Date())
     };
     if (n.type === 'threat') session.threats[n.id] = threatState(ruleset, n);
   }
+  const held = (enc.keys ?? []).filter((k) => k.held);
+  if (held.length) session.keyring = held.map((k) => ({ id: k.id, name: k.name, fits: [...k.fits] }));
   pushLog(session, 'info', 'session-start', ruleset.messages.sessionStart(enc));
   discoverFromAllOpen(enc, session);
   openingNotes(enc, session, ruleset);
@@ -314,7 +318,13 @@ function onUnlock(enc: Encounter, s: Session, rs: Ruleset, node: NetNode): NetNo
     say(s, rs, 'success', 'disarmed', { name: node.name }, { nodeId: node.id });
     if (s.trace?.nodeId === node.id) s.trace = null;
     if (s.purge?.nodeId === node.id) s.purge = null;
+    if (s.patrolsBehind) s.patrolsBehind = s.patrolsBehind.filter((c) => c.nodeId !== node.id);
+    if (s.purgesBehind) s.purgesBehind = s.purgesBehind.filter((c) => c.nodeId !== node.id);
+    promoteTimers(s);
     if (s.lockout?.nodeId === node.id) s.lockout = null;
+  } else {
+    collectKeys(enc, s, node);
+    fireOpenTraps(enc, s, rs, node);
   }
   switch (node.type) {
     case 'root':
@@ -548,18 +558,24 @@ function fireTrap(enc: Encounter, s: Session, rs: Ruleset, trap: NetNode, actor:
       say(s, rs, 'failure', 'lockout', vars, { nodeId: trap.id });
       break;
     case 'wipe':
-      if (!s.purge) {
-        s.purge = {
-          ...startCountdown(rs, enc, trap.id, setting<number>(rs, enc, 'purgeWarningRounds'), roundSeconds(rs, enc) * setting<number>(rs, enc, 'purgeWarningRounds'), now),
-          copyUsed: false,
-        };
-        say(s, rs, 'warning', 'purgeWarning', { ...vars, time: remainingText(s.purge, now) }, { nodeId: trap.id });
+      // A second vial eats through alongside the first: each one is its own clock.
+      if (!timerRunning(s, trap.id)) {
+        const rounds = trap.rounds ?? setting<number>(rs, enc, 'purgeWarningRounds');
+        const c: PurgeState = { ...startCountdown(rs, enc, trap.id, rounds, roundSeconds(rs, enc) * rounds, now), copyUsed: false };
+        if (s.purge) (s.purgesBehind ??= []).push(c);
+        else s.purge = c;
+        say(s, rs, 'warning', 'purgeWarning', { ...vars, time: remainingText(c, now) }, { nodeId: trap.id });
+        promoteTimers(s, now);
       }
       break;
     case 'trace':
-      if (!s.trace) {
-        s.trace = startCountdown(rs, enc, trap.id, setting<number>(rs, enc, 'traceRounds'), setting<number>(rs, enc, 'traceSeconds'), now);
-        say(s, rs, 'warning', 'traceStart', { ...vars, time: remainingText(s.trace, now) }, { nodeId: trap.id });
+      // A second patrol walks its own rounds; the nearest one is always `trace`.
+      if (!timerRunning(s, trap.id)) {
+        const c = startCountdown(rs, enc, trap.id, trap.rounds ?? setting<number>(rs, enc, 'traceRounds'), trap.rounds ? trap.rounds * roundSeconds(rs, enc) : setting<number>(rs, enc, 'traceSeconds'), now);
+        if (s.trace) (s.patrolsBehind ??= []).push(c);
+        else s.trace = c;
+        say(s, rs, 'warning', 'traceStart', { ...vars, time: remainingText(c, now) }, { nodeId: trap.id });
+        promoteTimers(s, now);
       }
       break;
     case 'threat': {
@@ -628,16 +644,21 @@ export function cleanseFeedback(session: Session, rs: Ruleset, check: CheckInput
 
 // ---------------------------------------------------------------- purge protocol
 
-function executePurge(enc: Encounter, s: Session, rs: Ruleset) {
+function executePurge(enc: Encounter, s: Session, rs: Ruleset, which: PurgeState | null = s.purge) {
   let count = 0;
+  const nodeId = which?.nodeId;
+  // A vial aimed at chosen contents ruins only those; otherwise it ruins everything, as before.
+  const vial = nodeId ? getNode(enc, nodeId) : undefined;
+  const aimed = (vial?.ruins ?? []).filter((id) => getNode(enc, id)?.type === 'data');
   for (const n of enc.nodes) {
-    if (n.type === 'data' && !nodeState(s, n.id).erased) {
+    if (n.type === 'data' && !nodeState(s, n.id).erased && (!aimed.length || aimed.includes(n.id))) {
       st(s, n).erased = true;
       count++;
     }
   }
-  const nodeId = s.purge?.nodeId;
-  s.purge = null;
+  if (which && s.purge === which) s.purge = null;
+  else if (which) s.purgesBehind = (s.purgesBehind ?? []).filter((c) => c !== which);
+  promoteTimers(s);
   say(s, rs, 'failure', 'purgeExecuted', { count, copied: s.copied.length }, nodeId ? { nodeId } : {});
 }
 
@@ -678,6 +699,7 @@ export function gmExecutePurge(enc: Encounter, session: Session, rs: Ruleset): S
 export function gmCancelPurge(session: Session, rs: Ruleset): Session {
   const s = clone(session);
   s.purge = null;
+  promoteTimers(s);
   say(s, rs, 'gm', 'purgeCancelled');
   return s;
 }
@@ -696,6 +718,7 @@ function traceFinal(enc: Encounter, s: Session, rs: Ruleset, opts: Opts) {
   if (!trace) return;
   const node = getNode(enc, trace.nodeId)!;
   s.trace = null;
+  promoteTimers(s);
   const effect = node.variant ?? 'located';
   if (effect === 'crash') {
     for (const h of Object.values(s.hackers)) if (h.status === 'connected') diveCrash(enc, s, rs, h, false, opts);
@@ -735,6 +758,7 @@ export function traceAction(enc: Encounter, session: Session, rs: Ruleset, check
 export function disconnect(session: Session, rs: Ruleset, actor?: string): Session {
   const s = clone(session);
   s.trace = null;
+  promoteTimers(s);
   const h = hackerFor(s, actor);
   if (h) {
     h.status = 'locked-out';
@@ -746,6 +770,7 @@ export function disconnect(session: Session, rs: Ruleset, actor?: string): Sessi
 export function gmStopTrace(session: Session, rs: Ruleset): Session {
   const s = clone(session);
   s.trace = null;
+  promoteTimers(s);
   say(s, rs, 'gm', 'traceStopped');
   return s;
 }
@@ -768,9 +793,11 @@ export function setPaused(session: Session, which: 'trace' | 'purge', paused: bo
 /** Real-time mode: fire anything whose time has run out. Returns the same object if nothing changed. */
 export function tick(enc: Encounter, session: Session, rs: Ruleset, opts: Opts = {}): Session {
   const now = opts.now ?? Date.now();
-  const due = (c: Countdown | null) => !!c && c.unit === 'seconds' && !c.paused && c.endsAt !== null && c.endsAt <= now;
-  if (!due(session.trace) && !due(session.purge)) return session;
+  const due = (c: Countdown | null | undefined) => !!c && c.unit === 'seconds' && !c.paused && c.endsAt !== null && c.endsAt <= now;
+  if (!due(session.trace) && !due(session.purge) && !session.patrolsBehind?.some(due) && !session.purgesBehind?.some(due)) return session;
   const s = clone(session);
+  for (const c of (s.patrolsBehind ?? []).filter(due)) patrolArrives(enc, s, rs, c, opts);
+  for (const c of (s.purgesBehind ?? []).filter(due)) executePurge(enc, s, rs, c);
   if (due(s.trace)) traceFinal(enc, s, rs, opts);
   if (due(s.purge)) executePurge(enc, s, rs);
   return s;
@@ -784,17 +811,53 @@ export function nextRound(enc: Encounter, session: Session, rs: Ruleset, opts: O
   say(s, rs, 'info', 'newRound', { round: s.round });
   const every = Math.floor(enc.complications?.every ?? 0);
   if (every > 0 && (s.round - 1) % every === 0 && !s.complete) drawComplication(enc, s, rs, opts);
-  if (s.trace && s.trace.unit === 'rounds' && !s.trace.paused) {
-    s.trace.remaining -= 1;
-    const node = getNode(enc, s.trace.nodeId)!;
-    if (s.trace.remaining <= 0) traceFinal(enc, s, rs, opts);
-    else say(s, rs, 'warning', 'traceTick', { name: node.name, time: remainingText(s.trace, 0) });
+  // Every round-based patrol and vial counts down first; then whoever is out of time arrives.
+  const counting = (c: Countdown | null | undefined): c is Countdown => !!c && c.unit === 'rounds' && !c.paused;
+  const patrols = [s.trace, ...(s.patrolsBehind ?? [])].filter(counting);
+  const vials = [s.purge, ...(s.purgesBehind ?? [])].filter(counting) as PurgeState[];
+  for (const c of [...patrols, ...vials]) c.remaining -= 1;
+  const lead = s.trace;
+  for (const c of patrols) {
+    if (c.remaining > 0) continue;
+    if (c === s.trace) traceFinal(enc, s, rs, opts);
+    else patrolArrives(enc, s, rs, c, opts);
   }
-  if (s.purge && s.purge.unit === 'rounds' && !s.purge.paused) {
-    s.purge.remaining -= 1;
-    if (s.purge.remaining <= 0) executePurge(enc, s, rs);
-  }
+  if (lead && counting(lead) && lead.remaining > 0 && s.trace === lead) say(s, rs, 'warning', 'traceTick', { name: getNode(enc, lead.nodeId)!.name, time: remainingText(lead, 0) });
+  for (const c of vials) if (c.remaining <= 0) executePurge(enc, s, rs, c);
+  promoteTimers(s);
   return s;
+}
+
+/** True while this patrol or vial is already counting down. */
+function timerRunning(s: Session, nodeId: string): boolean {
+  return [s.trace, s.purge, ...(s.patrolsBehind ?? []), ...(s.purgesBehind ?? [])].some((c) => c?.nodeId === nodeId);
+}
+
+/** Keeps the nearest patrol in `trace` and the soonest vial in `purge`, so distractions and the copy grab aim at them. */
+function promoteTimers(s: Session, now = Date.now()) {
+  const order = <T extends Countdown>(lead: T | null, behind: T[] | undefined): [T | null, T[] | undefined] => {
+    if (!behind?.length) return [lead, behind];
+    const all = [...(lead ? [lead] : []), ...behind].sort((a, b) => countdownLeft(a, now) - countdownLeft(b, now));
+    return [all[0] ?? null, all.slice(1)];
+  };
+  const [t, tb] = order(s.trace, s.patrolsBehind);
+  s.trace = t;
+  if (tb) s.patrolsBehind = tb.length ? tb : undefined;
+  const [p, pb] = order(s.purge, s.purgesBehind);
+  s.purge = p;
+  if (pb) s.purgesBehind = pb.length ? pb : undefined;
+  if (!s.patrolsBehind) delete s.patrolsBehind;
+  if (!s.purgesBehind) delete s.purgesBehind;
+}
+
+/** A patrol from behind arrives first (a shorter walk, or the nearer one was drawn off). */
+function patrolArrives(enc: Encounter, s: Session, rs: Ruleset, c: Countdown, opts: Opts) {
+  const rest = (s.patrolsBehind ?? []).filter((x) => x !== c);
+  if (s.trace) rest.push(s.trace);
+  s.patrolsBehind = rest;
+  s.trace = c;
+  // traceFinal clears `trace` and moves the nearest of the rest up.
+  traceFinal(enc, s, rs, opts);
 }
 
 // ---------------------------------------------------------------- threats, CP and dive crash
@@ -1093,6 +1156,10 @@ export function reconcileSession(enc: Encounter, session: Session, rs?: Ruleset)
   for (const id of Object.keys(s.threats)) if (!ids.has(id)) delete s.threats[id];
   if (s.trace && !ids.has(s.trace.nodeId)) s.trace = null;
   if (s.purge && !ids.has(s.purge.nodeId)) s.purge = null;
+  if (s.patrolsBehind) s.patrolsBehind = s.patrolsBehind.filter((c) => ids.has(c.nodeId));
+  if (s.purgesBehind) s.purgesBehind = s.purgesBehind.filter((c) => ids.has(c.nodeId));
+  if (s.keyring) s.keyring = s.keyring.map((k) => ({ ...k, fits: k.fits.filter((id) => ids.has(id)) }));
+  promoteTimers(s);
   if (s.lockout && !ids.has(s.lockout.nodeId)) s.lockout = null;
   s.copied = s.copied.filter((id) => ids.has(id));
   for (const n of enc.nodes) {
@@ -1133,9 +1200,23 @@ export function searchTraps(enc: Encounter, session: Session, rs: Ruleset, nodeI
     (t) => !(t.type === 'trace' && patrolRules(rs)) && !nodeState(s, t.id).discovered && check.total >= rs.nodeDc(t, { encounter: enc, session: s }),
   );
   for (const t of found) st(s, t).discovered = true;
+  // Hidden places: secret compartments and latches in (or on) this part, once it is open to look in.
+  const hidden = isOpen(s, nodeId)
+    ? childrenOf(enc, nodeId).filter(
+        (c) => c.hidden && c.type !== 'fake-shell' && !isCountermeasure(c.type) && !nodeState(s, c.id).discovered && canBeFound(c, s) && !veiled(c, s) && check.total >= hiddenDc(c),
+      )
+    : [];
+  for (const c of hidden) st(s, c).discovered = true;
   if (found.length) pushLog(s, 'warning', 'traps-found', `You find a trap on ${node.name}: ${found.map((t) => t.name).join(', ')}.`, { nodeId });
-  else pushLog(s, 'info', 'traps-none', `You search ${node.name} and find no traps.`, { nodeId });
-  return { session: s, found };
+  if (hidden.length) pushLog(s, 'success', 'hidden-found', `HIDDEN: searching ${node.name} turns up ${hidden.map((c) => c.name).join(', ')}.`, { nodeId });
+  if (!found.length && !hidden.length) pushLog(s, 'info', 'traps-none', `You search ${node.name} and find ${isOpen(s, nodeId) ? 'nothing hidden' : 'no traps'}.`, { nodeId });
+  for (const c of hidden) if (isOpen(s, c.id)) logDiscovered(s, rs, cascadeDiscover(enc, s, c.id));
+  return { session: s, found: [...found, ...hidden] };
+}
+
+/** DC to find a concealed part by searching (a secret compartment, a false bottom). */
+export function hiddenDc(node: NetNode): number {
+  return node.searchDc ?? 15;
 }
 
 /**
@@ -1150,7 +1231,7 @@ export function forceOpen(enc: Encounter, session: Session, rs: Ruleset, nodeId:
   if (block && block !== 'requires-open' && block !== 'puzzle') throw new Error(`Cannot force ${node.name}: ${block}`);
   if (node.puzzle && isArcanePuzzle(node.puzzle) && node.puzzle.mode !== 'or' && !nodeState(session, nodeId).puzzleSolved) throw new Error(`Magic holds ${node.name}. Brute force will not open it.`);
   const s = clone(session);
-  const result = rs.resolveCheck(check, checkDc(enc, s, rs, node, check, forceDcAdjust(rs, enc)));
+  const result = rs.resolveCheck(check, checkDc(enc, s, rs, node, check, forceDcAdjust(rs, enc, node)));
   if (result.success) {
     pushLog(s, 'success', 'forced', `CRACK: ${node.name} gives way to brute force. ${result.total} vs DC ${result.dc}.`, { nodeId });
     s.log.at(-1)!.publicText = `CRACK: ${node.name} gives way to brute force.`;
@@ -1509,16 +1590,26 @@ function lockSetting<T extends number | boolean | string>(rs: Ruleset, enc: Enco
   return rs.settings.some((d) => d.key === key) ? setting<T>(rs, enc, key) : fallback;
 }
 
-export function lockMaker(rs: Ruleset, enc: Encounter): string {
-  return lockSetting<string>(rs, enc, 'maker', 'none');
+/** The maker's mark: the part's own when it has one, else the lock's. */
+export function lockMaker(rs: Ruleset, enc: Encounter, node?: NetNode): string {
+  return node?.maker || lockSetting<string>(rs, enc, 'maker', 'none');
 }
 
-export function lockCondition(rs: Ruleset, enc: Encounter): string {
-  return lockSetting<string>(rs, enc, 'condition', 'sound');
+/** The condition: the part's own when it has one (a rusted gate, an oiled chest behind it), else the lock's. */
+export function lockCondition(rs: Ruleset, enc: Encounter, node?: NetNode): string {
+  return node?.condition || lockSetting<string>(rs, enc, 'condition', 'sound');
 }
 
-export function lockCurse(rs: Ruleset, enc: Encounter): string {
-  return lockSetting<string>(rs, enc, 'curse', 'none');
+/** The curse: the part's own when it has one, else the lock's. */
+export function lockCurse(rs: Ruleset, enc: Encounter, node?: NetNode): string {
+  return node?.curse || lockSetting<string>(rs, enc, 'curse', 'none');
+}
+
+/** The curse anywhere in this lock: the lock-wide one, or else the first part that carries one. What studying the lock reveals. */
+export function anyCurse(rs: Ruleset, enc: Encounter): string {
+  const wide = lockCurse(rs, enc);
+  if (wide !== 'none') return wide;
+  return enc.nodes.find((n) => n.curse && n.curse !== 'none')?.curse ?? 'none';
 }
 
 export function noiseLimit(rs: Ruleset, enc: Encounter): number {
@@ -1526,9 +1617,16 @@ export function noiseLimit(rs: Ruleset, enc: Encounter): number {
 }
 
 /** Frozen or flooded locks must be thawed or drained before picking. */
-export function needsTreatment(rs: Ruleset, enc: Encounter, session: Session): 'frozen' | 'flooded' | null {
-  const c = lockCondition(rs, enc);
-  return (c === 'frozen' || c === 'flooded') && !session.treated ? c : null;
+export function needsTreatment(rs: Ruleset, enc: Encounter, session: Session, node?: NetNode): 'frozen' | 'flooded' | null {
+  const c = lockCondition(rs, enc, node);
+  // A part with its own condition is thawed on its own; the rest go with the whole lock.
+  const treated = node?.condition ? !!nodeState(session, node.id).treated : !!session.treated;
+  return (c === 'frozen' || c === 'flooded') && !treated ? c : null;
+}
+
+/** Parts with their own frozen or flooded condition that still need it seen to. */
+export function partsNeedingTreatment(rs: Ruleset, enc: Encounter, session: Session): NetNode[] {
+  return enc.nodes.filter((n) => n.condition && needsTreatment(rs, enc, session, n));
 }
 
 /** A puzzle that is still barring the part: the check is done (or can only give hints and has given them all). */
@@ -1540,8 +1638,8 @@ function puzzleWaiting(node: NetNode, ns: NodeState): boolean {
 }
 
 /** Extra DC when forcing: dwarven iron is tougher, rust makes it easier. */
-function forceDcAdjust(rs: Ruleset, enc: Encounter): number {
-  return (lockMaker(rs, enc) === 'dwarven' ? 5 : 0) + (lockCondition(rs, enc) === 'rusted' ? -5 : 0);
+function forceDcAdjust(rs: Ruleset, enc: Encounter, node?: NetNode): number {
+  return (lockMaker(rs, enc, node) === 'dwarven' ? 5 : 0) + (lockCondition(rs, enc, node) === 'rusted' ? -5 : 0);
 }
 
 /** Adds noise; at the limit the watch is called once (every alarm rings, every patrol sets out). */
@@ -1592,21 +1690,27 @@ export function applyTools(enc: Encounter, session: Session, nodeId: string, che
 /** Throws if the lock must be thawed or drained before this part can be picked. */
 export function assertTreated(enc: Encounter, session: Session, rs: Ruleset, nodeId: string) {
   const node = getNode(enc, nodeId);
-  const need = needsTreatment(rs, enc, session);
+  const need = node ? needsTreatment(rs, enc, session, node) : null;
   if (node && usesPicks(node) && need) throw new Error(need === 'frozen' ? 'The lock is frozen solid. Thaw it first.' : 'The lock is full of water. Drain it first.');
 }
 
 /** Thaw a frozen lock or drain a flooded one. Takes 3 rounds. */
-export function treatLock(enc: Encounter, session: Session, rs: Ruleset, opts: Opts = {}): Session {
-  const need = needsTreatment(rs, enc, session);
-  if (!need) throw new Error('The lock needs no thawing or draining');
+export function treatLock(enc: Encounter, session: Session, rs: Ruleset, opts: Opts = {}, nodeId?: string): Session {
+  // A part with its own frozen or flooded condition is seen to on its own.
+  const part = nodeId ? getNode(enc, nodeId) : undefined;
+  const own = part?.condition ? part : undefined;
+  const need = own ? needsTreatment(rs, enc, session, own) : needsTreatment(rs, enc, session);
+  if (!need) throw new Error(own ? `${own.name} needs no thawing or draining` : 'The lock needs no thawing or draining');
   let s = clone(session);
-  s.treated = true;
+  if (own) st(s, own).treated = true;
+  else s.treated = true;
+  const where = own ? own.name : 'the keyway';
   pushLog(
     s,
     'success',
     'lock-treated',
-    need === 'frozen' ? 'Flame and patience: the ice in the keyway melts and drips away.' : 'You tip the lock, the water runs out, and the pins move freely again.',
+    need === 'frozen' ? `Flame and patience: the ice in ${where} melts and drips away.` : `You tip ${own ? own.name : 'the lock'}, the water runs out, and it moves freely again.`,
+    own ? { nodeId: own.id } : {},
   );
   if (timeMode(rs, enc) === 'rounds') for (let i = 0; i < 3; i++) s = nextRound(enc, s, rs, opts);
   return s;
@@ -1752,7 +1856,7 @@ export function afterFailedPick(enc: Encounter, session: Session, rs: Ruleset, n
   const s = clone(session);
   const h = hackerFor(s, actor);
   const name = h?.name ?? 'the picker';
-  const maker = lockMaker(rs, enc);
+  const maker = lockMaker(rs, enc, node);
   const window = maker === 'elven' ? 4 : 2;
   if (result.margin >= -window && !node.puzzle) {
     pushLog(s, 'info', 'near-miss', `${node.name} gives a little under the pick. So close.`, { nodeId });
@@ -1764,7 +1868,7 @@ export function afterFailedPick(enc: Encounter, session: Session, rs: Ruleset, n
     s.springSprung = true;
     pushLog(s, 'failure', 'gnome-spring', `A gnomish spring snaps out of the keyway and jabs ${name}: 1d4 piercing.`, { nodeId });
   }
-  const curse = lockCurse(rs, enc);
+  const curse = lockCurse(rs, enc, node);
   if (curse === 'mimic') {
     let ambushed = false;
     if (!s.mimicAwake) {
@@ -1817,6 +1921,14 @@ function openingNotes(enc: Encounter, s: Session, rs: Ruleset) {
   };
   const c = lockCondition(rs, enc);
   if (cond[c]) pushLog(s, 'info', 'condition', cond[c]!);
+  // Parts with a condition of their own, where players can see them.
+  const partCond: Record<string, string> = { rusted: 'is crusted with rust', oiled: 'gleams with fresh oil', frozen: 'is frozen solid', flooded: 'is full of water' };
+  for (const n of enc.nodes) {
+    if (n.condition && n.condition !== c && partCond[n.condition] && nodeState(s, n.id).discovered) pushLog(s, 'info', 'condition', `${n.name} ${partCond[n.condition]}.`, { nodeId: n.id });
+  }
+  for (const n of enc.nodes) {
+    if (n.curse && n.curse !== 'none' && n.curse !== lockCurse(rs, enc)) pushLog(s, 'gm', 'curse', `${n.name} carries its own curse: ${n.curse}.`, { nodeId: n.id, gmOnly: true });
+  }
   const curse = lockCurse(rs, enc);
   if (curse !== 'none') pushLog(s, 'gm', 'curse', curse === 'mimic' ? 'This lock is a mimic. It wakes on the first failed pick.' : curse === 'spiteful' ? 'This lock is spiteful. A pick failed by 5 or more springs the last opened part shut again.' : 'This lock is soulbound. It whispers on every failed pick.', { gmOnly: true });
 }
@@ -1936,6 +2048,7 @@ export function distractPatrol(
     s.log.at(-1)!.publicText = text;
   }
   if (countdownLeft(t, now) <= 0) traceFinal(enc, s, rs, opts);
+  else promoteTimers(s, now);
   return { session: s, result };
 }
 
@@ -1951,8 +2064,29 @@ export function lockRules(rs: Ruleset): boolean {
  * is open is open.
  */
 export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Session {
+  // Only this lock's own parts: the bolts (the open ones, or every bolt when raked or opened by the GM),
+  // the pins and wards in front of them and the ones they wait on. A second lock elsewhere stays shut.
   // A part barred by a magical seal stays shut: drawing the bolt does not end the magic.
-  const parts = enc.nodes.filter((n) => (n.type === 'directory' || n.type === 'firewall' || n.type === 'root') && !isOpen(session, n.id) && !wardBars(n, session));
+  const roots = enc.nodes.filter((n) => n.type === 'root');
+  const openRoots = roots.filter((n) => isOpen(session, n.id));
+  const mine = new Set<string>();
+  const addWithPins = (id: string) => {
+    const n = getNode(enc, id);
+    if (!n || mine.has(id)) return;
+    mine.add(id);
+    let cur = n.parentId;
+    while (cur) {
+      const p = getNode(enc, cur);
+      if (!p || (p.type !== 'directory' && p.type !== 'firewall' && p.type !== 'root')) break;
+      mine.add(p.id);
+      cur = p.parentId;
+    }
+    for (const r of n.requires ?? []) addWithPins(r);
+  };
+  for (const r of openRoots.length ? openRoots : roots) addWithPins(r.id);
+  // A lock with no bolt at all: every pin and ward, as before.
+  const lockParts = (n: NetNode) => (roots.length ? mine.has(n.id) : true);
+  const parts = enc.nodes.filter((n) => (n.type === 'directory' || n.type === 'firewall' || n.type === 'root') && lockParts(n) && !isOpen(session, n.id) && !wardBars(n, session));
   if (!parts.length) return session;
   const s = clone(session);
   const found: NetNode[] = [];
@@ -1962,6 +2096,10 @@ export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Se
     delete ns.decoy;
     if ((!n.hidden && !veiled(n, s)) || ns.discovered) ns.discovered = true;
     if (n.ward?.kind === 'glyph' && wardActive(n, s)) fireGlyph(enc, s, rs, n, undefined, {});
+  }
+  for (const n of parts) {
+    collectKeys(enc, s, n);
+    fireOpenTraps(enc, s, rs, n);
   }
   for (const n of parts) found.push(...cascadeDiscover(enc, s, n.id));
   found.push(...cascadeDiscover(enc, s, entryNode(enc).id));
@@ -1994,12 +2132,36 @@ export function objectiveDone(enc: Encounter, s: Session, o: Objective): boolean
       return !!o.nodeId && !!getNode(enc, o.nodeId) && isOpen(s, o.nodeId);
     case 'gm':
       return (s.objectivesDone ?? []).includes(o.id);
+    case 'quiet':
+      return !s.noiseAlerted && !(s.objectivesBroken ?? []).includes(o.id);
+    case 'untouched':
+      return !trapSprung(enc, s) && !(s.objectivesBroken ?? []).includes(o.id);
+    case 'relocked': {
+      const ns = o.nodeId ? s.nodes[o.nodeId] : undefined;
+      return !!ns?.relocked && !ns.unlocked;
+    }
   }
+}
+
+/** True once any trap, alarm or guardian has gone off (patrols walk anyway, so they don't count). */
+export function trapSprung(enc: Encounter, s: Session): boolean {
+  return enc.nodes.some((n) => isCountermeasure(n.type) && n.type !== 'trace' && n.type !== 'fake-shell' && nodeState(s, n.id).fired);
+}
+
+/** Conditions to keep ("leave no trace") rather than things to do. */
+export function isKeepObjective(o: Objective): boolean {
+  return KEEP_OBJECTIVES.includes(o.kind);
 }
 
 export function objectiveLabel(enc: Encounter, o: Objective): string {
   if (o.label) return o.label;
   if (o.kind === 'root') return 'Draw the bolt';
+  if (o.kind === 'quiet') return 'Keep the watch from hearing you';
+  if (o.kind === 'untouched') return 'Spring no traps';
+  if (o.kind === 'relocked') {
+    const r = o.nodeId ? getNode(enc, o.nodeId) : undefined;
+    return r ? `Lock ${r.name} again behind you` : 'Lock up behind you';
+  }
   const n = o.nodeId ? getNode(enc, o.nodeId) : undefined;
   return n ? `Open ${n.name}` : 'Objective';
 }
@@ -2012,14 +2174,23 @@ export function checkObjectives(enc: Encounter, session: Session, rs: Ruleset, n
   const objs = enc.objectives ?? [];
   if (!objs.length && !lockRules(rs)) return session;
   const before = new Set(session.objectivesDone ?? []);
-  const fresh = objs.filter((o) => !before.has(o.id) && objectiveDone(enc, session, o));
+  // Things to keep ("spring no traps") hold until broken; they are never stored as done, and once broken stay broken.
+  const keep = objs.filter(isKeepObjective);
+  const goals = objs.filter((o) => !isKeepObjective(o));
+  const brokenBefore = new Set(session.objectivesBroken ?? []);
+  const newlyBroken = session.complete ? [] : keep.filter((o) => !brokenBefore.has(o.id) && !objectiveDone(enc, session, o));
+  const fresh = goals.filter((o) => !before.has(o.id) && objectiveDone(enc, session, o));
   const done = new Set([...before, ...fresh.map((o) => o.id)]);
+  const kept = keep.every((o) => !brokenBefore.has(o.id) && !newlyBroken.includes(o));
   const won =
     !session.complete &&
-    (objs.length ? (enc.objectiveMode === 'any' ? objs.some((o) => done.has(o.id)) : objs.every((o) => done.has(o.id))) : session.root);
-  if (!fresh.length && !won) return session;
+    kept &&
+    (goals.length ? (enc.objectiveMode === 'any' ? goals.some((o) => done.has(o.id)) : goals.every((o) => done.has(o.id))) : session.root);
+  if (!fresh.length && !won && !newlyBroken.length) return session;
   const s = clone(session);
   s.objectivesDone = [...before, ...fresh.map((o) => o.id)];
+  if (newlyBroken.length) s.objectivesBroken = [...brokenBefore, ...newlyBroken.map((o) => o.id)];
+  for (const o of newlyBroken) pushLog(s, 'failure', 'objective-broken', `GOAL LOST: ${objectiveLabel(enc, o)}. Too late for that now.`);
   for (const o of fresh) pushLog(s, 'success', 'objective-done', `GOAL: ${objectiveLabel(enc, o)}. Done.`);
   if (won) {
     s.complete = { at: now.toISOString(), round: s.round };
@@ -2035,6 +2206,15 @@ export function checkObjectives(enc: Encounter, session: Session, rs: Ruleset, n
 export function gmSetObjective(enc: Encounter, session: Session, objectiveId: string, done: boolean): Session {
   const o = enc.objectives?.find((x) => x.id === objectiveId);
   if (!o) throw new Error('No such objective');
+  if (isKeepObjective(o)) {
+    // The GM can forgive a broken condition (or break it by hand).
+    const s = clone(session);
+    const broken = new Set(s.objectivesBroken ?? []);
+    if (done) broken.delete(o.id);
+    else broken.add(o.id);
+    s.objectivesBroken = [...broken];
+    return s;
+  }
   if (o.kind !== 'gm') throw new Error('Only GM objectives are marked by hand');
   const s = clone(session);
   const cur = new Set(s.objectivesDone ?? []);
@@ -2162,7 +2342,7 @@ const CURSE_FOUND: Record<string, string> = {
 export function studyCurse(enc: Encounter, session: Session, rs: Ruleset, check: CheckInput, who: string, opts: Opts = {}): { session: Session; result: CheckResult } {
   if (session.curseKnown) throw new Error('The party already knows what this lock is');
   const s = clone(session);
-  const curse = lockCurse(rs, enc);
+  const curse = anyCurse(rs, enc);
   const result = rs.resolveCheck(check, CURSE_DC);
   const name = who.trim().slice(0, 40) || 'Someone';
   if (result.success) {
@@ -2363,4 +2543,332 @@ export function gmDrawComplication(enc: Encounter, session: Session, rs: Ruleset
   const s = clone(session);
   drawComplication(enc, s, rs, opts);
   return s;
+}
+
+// ---------------------------------------------------------------- keys, patience, smashing and locking up (5e Lockpicking Sim)
+// Lock-game actions added after the Genesis Terminal logic review. Kept in one block like the rest of lockcraft.
+
+/** Keys found in a part go onto the party's ring as it opens. */
+function collectKeys(enc: Encounter, s: Session, node: NetNode) {
+  for (const k of enc.keys ?? []) {
+    if (k.foundIn !== node.id || (s.keyring ?? []).some((h) => h.id === k.id)) continue;
+    (s.keyring ??= []).push({ id: k.id, name: k.name, fits: [...k.fits] });
+    pushLog(s, 'success', 'key-found', `KEY: ${k.name} lies in ${node.name}. The party takes it.`, { nodeId: node.id });
+  }
+}
+
+/** Traps that go off when a part they guard opens, however it was opened (a needle in the lid, a plate underfoot). */
+function fireOpenTraps(enc: Encounter, s: Session, rs: Ruleset, node: NetNode) {
+  for (const t of trapsGuarding(enc, s, node.id)) {
+    if (triggerOf(rs, t) !== 'open' || nodeState(s, t.id).fired) continue;
+    pushLog(s, 'warning', 'trap-on-open', `${t.name} springs as ${node.name} opens!`, { nodeId: t.id });
+    fireTrap(enc, s, rs, t, undefined, {});
+  }
+}
+
+/** Closed parts between the lock face and this one, nearest first. */
+function closedAncestors(enc: Encounter, session: Session, nodeId: string): NetNode[] {
+  const out: NetNode[] = [];
+  let cur = getNode(enc, nodeId)?.parentId ?? null;
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const n = getNode(enc, cur);
+    if (!n) break;
+    if (!isOpen(session, cur)) out.push(n);
+    cur = n.parentId;
+  }
+  return out;
+}
+
+/** Pins and wards in front of a part don't stop a key or a hammer; a shut bolt or box does. */
+function onlyPinsInFront(enc: Encounter, session: Session, nodeId: string): boolean {
+  return closedAncestors(enc, session, nodeId).every((a) => a.type === 'directory' || a.type === 'firewall');
+}
+
+export type KeyBlock = AttemptBlock | 'no-keyway' | 'arcane';
+
+/** Why a key can't be tried on this part now, or null if it can. */
+export function keyBlock(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, actor?: string): KeyBlock | null {
+  const node = getNode(enc, nodeId);
+  if (!node) return 'unknown-node';
+  const ns = nodeState(session, nodeId);
+  if (!ns.discovered) return 'not-discovered';
+  if (ns.destroyed || ns.erased) return 'destroyed';
+  if (ns.unlocked) return 'already-open';
+  if (session.planning?.active) return 'planning';
+  if (isCountermeasure(node.type) || node.type === 'threat' || node.type === 'entry' || node.type === 'skill') return 'no-keyway';
+  if (!onlyPinsInFront(enc, session, nodeId)) return 'parent-locked';
+  // A key fits a warded keyway; any other puzzle still has to be solved.
+  if (puzzleWaiting(node, ns) && node.puzzle?.kind !== 'wards') return 'puzzle';
+  if (wardBars(node, session)) return 'warded';
+  if (daemonActive(enc, session)) return 'arcane';
+  if (session.lockout) return 'locked-out';
+  if (needsTreatment(rs, enc, session, node)) return 'locked-out';
+  const h = hackerFor(session, actor);
+  if (h && h.status !== 'connected') return 'disconnected';
+  return null;
+}
+
+/** Opens a part and the pins and wards in front of it (a turning key, a smashed lock). */
+function openWithPins(enc: Encounter, s: Session, rs: Ruleset, node: NetNode) {
+  const pins = closedAncestors(enc, s, node.id).reverse();
+  for (const p of pins) logDiscovered(s, rs, onUnlock(enc, s, rs, p));
+  if (node.puzzle?.kind === 'wards') st(s, node).puzzleSolved = true;
+  logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+}
+
+/** Try a key from the party's ring. A key that fits opens the part quietly; a wrong one simply won't turn. */
+export function useKey(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, keyId: string, actor?: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  const key = (session.keyring ?? []).find((k) => k.id === keyId);
+  if (!key) throw new Error('The party does not hold that key');
+  const block = keyBlock(enc, session, rs, nodeId, actor);
+  if (block === 'arcane') throw new Error('The Arcane Lock holds it shut, key or no key.');
+  if (block === 'no-keyway') throw new Error(`${node.name} has no keyhole.`);
+  if (block) throw new Error(`Cannot use a key on ${node.name}: ${block}`);
+  const s = clone(session);
+  if (!key.fits.includes(nodeId)) {
+    pushLog(s, 'failure', 'key-wrong', `${key.name} slides into ${node.name} but will not turn.`, { nodeId });
+    return s;
+  }
+  pushLog(s, 'success', 'key-turns', `The key turns: ${key.name} opens ${node.name} without a sound.`, { nodeId });
+  openWithPins(enc, s, rs, node);
+  return s;
+}
+
+/** Press wax into the keyway (thieves' tools against the part's DC) to cut a key later. */
+export function takeImpression(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput, opts: Opts = {}): { session: Session; result: CheckResult } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  const block = keyBlock(enc, session, rs, nodeId, check.actor);
+  if (block && block !== 'already-open' && block !== 'arcane') throw new Error(block === 'no-keyway' ? `${node.name} has no keyhole.` : `Cannot reach the keyway of ${node.name}: ${block}`);
+  if ((session.impressions ?? []).includes(nodeId)) throw new Error(`The party already has an impression of ${node.name}`);
+  const s = clone(session);
+  const result = rs.resolveCheck(check, checkDc(enc, session, rs, node, check));
+  if (result.success) {
+    s.impressions = [...(s.impressions ?? []), nodeId];
+    pushLog(s, 'success', 'impression', `A clean impression of ${node.name} sets in the wax. Cut a key from it (an hour's work) and it will fit. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `A clean impression of ${node.name} sets in the wax.`;
+  } else {
+    recordFailure(s, check.actor);
+    pushLog(s, 'failure', 'impression-smeared', `The wax smears in ${node.name}. Fresh wax, another try. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `The wax smears in ${node.name}.`;
+    if (result.margin <= -5) addNoise(enc, s, rs, 1, check.actor, opts);
+  }
+  return { session: s, result };
+}
+
+/** DC to cut a working key from a wax impression (tinker's or thieves' tools). Dwarven work is fussier. */
+export function cutKeyDc(rs: Ruleset, enc: Encounter, node: NetNode): number {
+  return 15 + (lockMaker(rs, enc, node) === 'dwarven' ? 5 : 0);
+}
+
+/** Cut a key from an impression: an hour's work. Success puts a copy that fits that one part on the ring; failing by 5 or more ruins the impression. */
+export function cutKey(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput): { session: Session; result: CheckResult } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!(session.impressions ?? []).includes(nodeId)) throw new Error(`The party has no impression of ${node.name}`);
+  const s = clone(session);
+  const result = rs.resolveCheck(check, cutKeyDc(rs, enc, node));
+  if (result.success) {
+    s.impressions = s.impressions!.filter((id) => id !== nodeId);
+    const key: HeldKey = { id: `copy-${nodeId}`, name: `Cut key (${node.name})`, fits: [nodeId], copy: true };
+    s.keyring = [...(s.keyring ?? []).filter((k) => k.id !== key.id), key];
+    pushLog(s, 'success', 'key-cut', `An hour with file and blank: ${key.name} is ready. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `An hour with file and blank: ${key.name} is ready.`;
+  } else if (result.margin <= -5) {
+    s.impressions = s.impressions!.filter((id) => id !== nodeId);
+    pushLog(s, 'failure', 'key-cut-ruined', `The file slips and the impression of ${node.name} is ruined. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = `The file slips and the impression of ${node.name} is ruined.`;
+  } else {
+    pushLog(s, 'failure', 'key-cut-failed', `The blank comes out wrong. The impression is still good. ${result.total} vs DC ${result.dc}.`, { nodeId });
+    s.log.at(-1)!.publicText = 'The blank comes out wrong. The impression is still good.';
+  }
+  return { session: s, result };
+}
+
+/** The Help action: another lockpicker steadies the tension wrench. The next pick on this part has advantage. */
+export function helpPick(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, actor?: string): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (isCountermeasure(node.type) || node.type === 'threat' || node.type === 'entry') throw new Error('Only lock parts can be helped with');
+  const block = attemptBlock(enc, session, nodeId, actor);
+  if (block) throw new Error(`Cannot help with ${node.name}: ${block}`);
+  const ns = nodeState(session, nodeId);
+  if (ns.edge?.from.includes('help from')) throw new Error(`Someone is already helping with ${node.name}`);
+  const s = clone(session);
+  const name = hackerFor(s, actor)?.name ?? 'Someone';
+  const e = st(s, node);
+  e.edge = mergeBoost(e.edge, { advantage: true, from: `help from ${name}` });
+  pushLog(s, 'info', 'help', `${name} steadies the tension wrench on ${node.name}. The next pick on it has advantage.`, { nodeId });
+  void rs;
+  return s;
+}
+
+/** Rounds a patient, unhurried pick takes. 0 turns it off. */
+export function takeTimeRounds(rs: Ruleset, enc: Encounter): number {
+  return Math.max(0, Math.floor(lockSetting<number>(rs, enc, 'takeTimeRounds', 0)));
+}
+
+/**
+ * Take your time (5e: with no pressure, a retry just takes longer). If the picker could
+ * make the DC at all, the part opens after that many rounds. The slips along the way
+ * still spring traps that fire on a failure, and patrols keep walking.
+ */
+export function takeTime(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, bonus: number, actor?: string, opts: Opts = {}): Session {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  const rounds = takeTimeRounds(rs, enc);
+  if (!rounds) throw new Error('Taking your time is off for this lock');
+  if (isCountermeasure(node.type) || node.type === 'threat' || node.type === 'skill' || node.type === 'entry') throw new Error('Only lock parts can be worked patiently');
+  if (node.puzzle && (node.puzzle.mode === 'and' || node.puzzle.mode === 'hints') && !nodeState(session, nodeId).puzzleSolved) throw new Error('The puzzle still needs solving');
+  const block = attemptBlock(enc, session, nodeId, actor);
+  if (block) throw new Error(`Cannot work ${node.name}: ${block}`);
+  assertTreated(enc, session, rs, nodeId);
+  assertHasPicks(enc, session, rs, nodeId, actor);
+  const h = hackerFor(session, actor);
+  const sheet = pickBonus(h);
+  const tools = TOOL_QUALITY.find((t) => t.id === (h?.tools ?? 'standard'))?.bonus ?? 0;
+  const best = (sheet ? sheet.value : Math.max(-20, Math.min(30, Math.trunc(bonus) || 0))) + tools;
+  const dc = checkDc(enc, session, rs, node);
+  const name = h?.name ?? 'The picker';
+  let s = clone(session);
+  if (best + 20 < dc) {
+    pushLog(s, 'info', 'beyond-you', `${name} studies ${node.name} and knows it: no amount of time will beat it with these hands (best ${best + 20} vs DC ${dc}).`, { nodeId });
+    s.log.at(-1)!.publicText = `${name} studies ${node.name}: no amount of time will beat it with these hands.`;
+    return s;
+  }
+  pushLog(s, 'info', 'take-time', `${name} settles in to work ${node.name} slowly and carefully (${rounds} rounds).`, { nodeId });
+  // Slips along the way.
+  for (const t of trapsGuarding(enc, s, nodeId)) {
+    if (triggerOf(rs, t) !== 'fail' || nodeState(s, t.id).fired) continue;
+    pushLog(s, 'warning', 'take-time-slip', `A slip along the way springs ${t.name}.`, { nodeId: t.id });
+    fireTrap(enc, s, rs, t, actor, opts);
+  }
+  if (lockMaker(rs, enc, node) !== 'elven') addNoise(enc, s, rs, 1, actor, opts);
+  const firstLog = s.nextLogId;
+  if (timeMode(rs, enc) === 'rounds') for (let i = 0; i < rounds; i++) s = nextRound(enc, s, rs, opts);
+  else pushLog(s, 'gm', 'take-time-clock', `Real-time timers: ${rounds} rounds is ${rounds * roundSeconds(rs, enc)} seconds. Move the clocks on if you want it to cost them.`, { gmOnly: true });
+  const interrupted = s.log.some((e) => e.id >= firstLog && ['traceLocated', 'traceLockout', 'traceCustom'].includes(e.event)) || !!s.lockout || hackerFor(s, actor)?.status !== 'connected';
+  if (interrupted) {
+    pushLog(s, 'failure', 'take-time-interrupted', `${name} is interrupted before ${node.name} gives.`, { nodeId });
+    return s;
+  }
+  pushLog(s, 'success', 'take-time-done', `Patience pays: ${node.name} gives at last.`, { nodeId });
+  logDiscovered(s, rs, onUnlock(enc, s, rs, node));
+  return s;
+}
+
+/** DMG object stats by material and size, for the editor. */
+export const OBJECT_AC: { id: string; label: string; ac: number }[] = [
+  { id: 'wood', label: 'Wood or bone', ac: 15 },
+  { id: 'stone', label: 'Stone', ac: 17 },
+  { id: 'iron', label: 'Iron or steel', ac: 19 },
+  { id: 'mithral', label: 'Mithral', ac: 21 },
+  { id: 'adamantine', label: 'Adamantine', ac: 23 },
+];
+export const OBJECT_HP: { id: string; label: string; fragile: number; resilient: number }[] = [
+  { id: 'tiny', label: 'Tiny (a padlock, a lockbox)', fragile: 2, resilient: 5 },
+  { id: 'small', label: 'Small (a chest)', fragile: 3, resilient: 10 },
+  { id: 'medium', label: 'Medium (a door)', fragile: 4, resilient: 18 },
+  { id: 'large', label: 'Large (a gate)', fragile: 5, resilient: 27 },
+];
+
+/**
+ * Smash a part (DMG object rules): an attack against its AC, then damage, ignoring a hit
+ * below its threshold. At 0 HP it breaks open for good. Loud, and a fragile part ruins the
+ * contents inside it.
+ */
+export function strikePart(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, attack: CheckInput, damage: number, opts: Opts = {}): { session: Session; hit: boolean; broken: boolean } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  const obj = node.object;
+  if (!obj) throw new Error(`${node.name} can't be smashed`);
+  const ns0 = nodeState(session, nodeId);
+  if (!ns0.discovered) throw new Error('Players have not found that part');
+  if (ns0.unlocked) throw new Error(`${node.name} is already open`);
+  if (session.planning?.active) throw new Error('The attempt has not started yet');
+  if (!onlyPinsInFront(enc, session, nodeId)) throw new Error(`Something in front of ${node.name} is still shut`);
+  if (wardBars(node, session)) throw new Error(`Magic holds ${node.name}. Smashing will not open it.`);
+  const s = clone(session);
+  const hit = attack.total >= obj.ac;
+  const dmg = Math.max(0, Math.min(500, Math.floor(Number(damage) || 0)));
+  let broken = false;
+  const ns = st(s, node);
+  if (!hit) {
+    pushLog(s, 'failure', 'strike-miss', `The blow glances off ${node.name}. ${attack.total} vs AC ${obj.ac}.`, { nodeId });
+    s.log.at(-1)!.publicText = `The blow glances off ${node.name}.`;
+  } else if (obj.threshold && dmg < obj.threshold) {
+    pushLog(s, 'info', 'strike-shrug', `${node.name} shrugs off the blow (${dmg} damage, under its threshold of ${obj.threshold}).`, { nodeId });
+    s.log.at(-1)!.publicText = `${node.name} shrugs off the blow.`;
+  } else {
+    ns.damage = (ns.damage ?? 0) + dmg;
+    if (ns.damage >= obj.hp) {
+      broken = true;
+      ns.broken = true;
+      pushLog(s, 'success', 'smashed', `SMASH: ${node.name} breaks apart.`, { nodeId });
+      openWithPins(enc, s, rs, node);
+      if (obj.fragile) {
+        const ruined = childrenOf(enc, nodeId).filter((c) => c.type === 'data' && !nodeState(s, c.id).erased);
+        for (const c of ruined) st(s, c).erased = true;
+        if (ruined.length) pushLog(s, 'failure', 'smashed-contents', `The blows ruin what was inside: ${ruined.map((c) => c.name).join(', ')}.`, { nodeId });
+      }
+    } else {
+      pushLog(s, 'info', 'strike-hit', `${node.name} splinters and dents (${ns.damage} of ${obj.hp} damage). ${attack.total} vs AC ${obj.ac}.`, { nodeId });
+      s.log.at(-1)!.publicText = `${node.name} splinters and dents.`;
+    }
+  }
+  pushLog(s, 'warning', 'noise', 'The crash of it carries through the halls.', { nodeId });
+  makeNoise(enc, s, rs, attack.actor, opts);
+  addNoise(enc, s, rs, 3, attack.actor, opts);
+  return { session: s, hit, broken };
+}
+
+/** Can this part be locked again behind the party? */
+export function canRelock(enc: Encounter, session: Session, nodeId: string): boolean {
+  const node = getNode(enc, nodeId);
+  if (!node) return false;
+  const ns = nodeState(session, nodeId);
+  return ns.unlocked && !ns.broken && !ns.decoy && !ns.erased && !isCountermeasure(node.type) && node.type !== 'entry' && node.type !== 'threat' && node.type !== 'skill' && node.type !== 'control' && node.locked;
+}
+
+/**
+ * Lock a part again behind you: free with a key that fits it, else a thieves' tools check
+ * against its DC. Locking the bolt locks the whole lock: every open pin, ward and bolt.
+ */
+export function relockPart(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, how: { keyId?: string; check?: CheckInput }, actor?: string): { session: Session; result?: CheckResult } {
+  const node = getNode(enc, nodeId);
+  if (!node) throw new Error(`No node ${nodeId}`);
+  if (!canRelock(enc, session, nodeId)) throw new Error(nodeState(session, nodeId).broken ? `${node.name} is smashed. It won't lock again.` : `${node.name} can't be locked again`);
+  const s = clone(session);
+  let result: CheckResult | undefined;
+  if (how.keyId) {
+    const key = (s.keyring ?? []).find((k) => k.id === how.keyId);
+    if (!key) throw new Error('The party does not hold that key');
+    if (!key.fits.includes(nodeId)) {
+      pushLog(s, 'failure', 'key-wrong', `${key.name} will not turn in ${node.name}.`, { nodeId });
+      return { session: s };
+    }
+  } else if (how.check) {
+    result = rs.resolveCheck(how.check, checkDc(enc, session, rs, node, how.check));
+    if (!result.success) {
+      pushLog(s, 'failure', 'relock-failed', `${node.name} won't catch. ${result.total} vs DC ${result.dc}.`, { nodeId });
+      s.log.at(-1)!.publicText = `${node.name} won't catch.`;
+      return { session: s, result };
+    }
+  } else throw new Error('Lock it with a key or with picks');
+  const parts = node.type === 'root' ? enc.nodes.filter((n) => (n.type === 'root' || n.type === 'directory' || n.type === 'firewall') && canRelock(enc, s, n.id)) : [node];
+  for (const p of parts) {
+    const ps = st(s, p);
+    ps.unlocked = false;
+    ps.relocked = true;
+    delete ps.checkPassed;
+  }
+  if (node.type === 'root') s.root = false;
+  if (s.lastOpened && parts.some((p) => p.id === s.lastOpened)) delete s.lastOpened;
+  const who = hackerFor(s, actor ?? how.check?.actor)?.name ?? 'The party';
+  pushLog(s, 'success', 'relocked', `LOCKED: ${who} locks ${node.type === 'root' ? 'the whole lock' : node.name} again behind them.`, { nodeId });
+  return { session: s, result };
 }
