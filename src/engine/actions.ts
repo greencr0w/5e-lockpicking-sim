@@ -4,6 +4,7 @@ import type { Ruleset } from './ruleset';
 import { getNode } from './encounter';
 import * as S from './session';
 import { INTEL_USES } from './types';
+import { parseDice } from './arcana';
 import type { Boost, CheckInput, ConnectionType, Encounter, HackerState, IntelUse, RollMode, Session, ThreatState } from './types';
 
 /**
@@ -32,7 +33,21 @@ export type Action =
   /** Speak a command word at a ward. */
   | { type: 'wardWord'; nodeId: string; text: string }
   | { type: 'solvePuzzle'; nodeId: string; answer: unknown }
-  | { type: 'treatLock' }
+  /** Thaw or drain the lock, or one part with its own frozen or flooded condition. */
+  | { type: 'treatLock'; nodeId?: string }
+  /** Try a key from the party's ring. */
+  | { type: 'useKey'; nodeId: string; keyId: string }
+  /** Press wax into a keyway, then cut a key from it. */
+  | { type: 'impression'; nodeId: string; check: CheckInput }
+  | { type: 'cutKey'; nodeId: string; check: CheckInput }
+  /** The Help action: the next pick on this part has advantage. */
+  | { type: 'helpPick'; nodeId: string }
+  /** Work a part slowly until it gives. `bonus` is used only when the picker has no sheet bonus. */
+  | { type: 'takeTime'; nodeId: string; bonus?: number }
+  /** Smash a part: `check` is the attack roll; `damage` a number or dice such as "1d8+3" (the server rolls dice). */
+  | { type: 'strike'; nodeId: string; check: CheckInput; damage: number | string }
+  /** Lock a part again behind you, with a key or with picks. */
+  | { type: 'relock'; nodeId: string; keyId?: string; check?: CheckInput }
   | { type: 'lockoutBypass'; check: CheckInput }
   | { type: 'traceFight'; check: CheckInput }
   /** Lock games: draw the patrol off. Spectators (watchers) may take this one too; `by` names a GM-run helper who has no character. */
@@ -49,6 +64,7 @@ export type Action =
   | { type: 'nextRound' }
   | { type: 'gmUnlock'; nodeId: string; unlocked: boolean }
   | { type: 'gmDiscover'; nodeId: string; discovered: boolean }
+  | { type: 'gmRoute'; nodeId: string; parentId: string; found: boolean }
   | { type: 'gmFire'; nodeId: string }
   | { type: 'gmArm'; nodeId: string; armed: boolean }
   | { type: 'gmThreat'; nodeId: string; patch: Partial<ThreatState> }
@@ -90,6 +106,13 @@ export const HACKER_ACTIONS = new Set<Action['type']>([
   'wardWord',
   'solvePuzzle',
   'treatLock',
+  'useKey',
+  'impression',
+  'cutKey',
+  'helpPick',
+  'takeTime',
+  'strike',
+  'relock',
   'lockoutBypass',
   'traceFight',
   'distractPatrol',
@@ -146,6 +169,18 @@ function prepareCheck(rs: Ruleset, check: CheckInput, ctx: ActionContext, boost?
   }
   const dice = rollDice(rs.diceForMode(mode), 20, ctx.rng);
   return { ...base, mode, bonus, dice, total: rs.totalFromDice(dice, bonus, mode), request: false };
+}
+
+/** Damage for a blow: a plain number, or dice like "2d6+3" that the server rolls. */
+function rollDamage(damage: number | string, rng?: Rng): number {
+  if (typeof damage === 'number') return Number.isFinite(damage) ? damage : 0;
+  const d = parseDice(String(damage));
+  if (!d) {
+    const n = Number(damage);
+    if (Number.isFinite(n)) return n;
+    throw new ActionError('Damage must be a number or dice such as 1d8+3');
+  }
+  return Math.max(0, rollDice(Math.min(d.count, 20), d.die, rng).reduce((a, b) => a + b, 0) + d.plus);
 }
 
 /** Applies one action. Throws ActionError (or Error from the rules) when it can't happen. */
@@ -221,7 +256,27 @@ function applyOneInner(enc: Encounter, session: Session, rs: Ruleset, action: Ac
     case 'solvePuzzle':
       return S.spendTime(enc, S.solvePuzzle(enc, session, rs, String(action.nodeId), action.answer, actor, o), rs, o);
     case 'treatLock':
-      return S.treatLock(enc, session, rs, o);
+      return S.treatLock(enc, session, rs, o, typeof action.nodeId === 'string' ? action.nodeId : undefined);
+    case 'useKey':
+      return S.useKey(enc, session, rs, action.nodeId, String(action.keyId ?? ''), actor);
+    case 'impression':
+      return S.spendTime(enc, S.takeImpression(enc, session, rs, action.nodeId, c(action.check), o).session, rs, o);
+    case 'cutKey':
+      return S.cutKey(enc, session, rs, action.nodeId, c(action.check)).session;
+    case 'helpPick':
+      return S.helpPick(enc, session, rs, action.nodeId, actor ?? undefined);
+    case 'takeTime':
+      return S.takeTime(enc, session, rs, action.nodeId, Number(action.bonus) || 0, ctx.role === 'gm' ? (actor ?? Object.keys(session.hackers)[0]) : actor, o);
+    case 'strike': {
+      if (ctx.secretRolls && ctx.role !== 'gm' && parseDice(String(action.damage)) === null) throw new ActionError('With secret rolls, send damage as dice such as 1d8+3');
+      const ck = c(action.check);
+      return S.spendTime(enc, S.strikePart(enc, session, rs, action.nodeId, ck, rollDamage(action.damage, ctx.rng), o).session, rs, o);
+    }
+    case 'relock': {
+      const how = typeof action.keyId === 'string' && action.keyId ? { keyId: action.keyId } : action.check ? { check: c(action.check) } : {};
+      const out = S.relockPart(enc, session, rs, action.nodeId, how, actor).session;
+      return how.check ? S.spendTime(enc, out, rs, o) : out;
+    }
     case 'searchTraps':
       return S.spendTime(enc, S.searchTraps(enc, session, rs, action.nodeId, S.applyReliableTalent(session, rs, c(action.check))).session, rs, o);
     case 'force':
@@ -274,6 +329,8 @@ function applyOneInner(enc: Encounter, session: Session, rs: Ruleset, action: Ac
       return S.nextRound(enc, session, rs, o);
     case 'gmUnlock':
       return S.gmSetUnlocked(enc, session, rs, action.nodeId, !!action.unlocked);
+    case 'gmRoute':
+      return S.gmSetRouteFound(enc, session, rs, action.nodeId, String(action.parentId), !!action.found);
     case 'gmDiscover':
       return S.gmSetDiscovered(enc, session, rs, action.nodeId, !!action.discovered);
     case 'gmFire':

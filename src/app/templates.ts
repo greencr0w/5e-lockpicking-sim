@@ -1,5 +1,5 @@
 import { addNode, createEncounter } from '../engine';
-import type { Encounter, NetNode, Objective, Ruleset } from '../engine';
+import type { ControlEffect, Encounter, NetNode, Objective, Ruleset } from '../engine';
 
 /**
  * Ready-made sample locks for the library, each built to show off a group of
@@ -10,7 +10,18 @@ import type { Encounter, NetNode, Objective, Ruleset } from '../engine';
  * the same template, and objectives name their part by key too.
  */
 
-type Partial2 = Partial<NetNode> & { guardKeys?: string[]; requiresKeys?: string[] };
+type Partial2 = Partial<NetNode> & {
+  guardKeys?: string[];
+  requiresKeys?: string[];
+  /** More ways in (extra parents); they must come earlier in the list. */
+  routeKeys?: string[];
+  /** Extra ways in that are secret until found. */
+  secretRouteKeys?: string[];
+  /** Parents this part opens freely from (one-way latch). */
+  latchFromKeys?: string[];
+  /** Mechanism effects: [kind, part key]. May name parts later in the list. */
+  effectKeys?: [ControlEffect['kind'], string][];
+};
 type Spec = [key: string, type: NetNode['type'], parent: string, x: number, y: number, partial?: Partial2];
 
 export interface Template {
@@ -32,6 +43,10 @@ export interface Template {
   objectives?: [kind: Objective['kind'], key: string | undefined, label: string, rewards?: Objective['rewards'], hidden?: boolean][];
   objectiveMode?: Encounter['objectiveMode'];
   loot?: string;
+  /** Keys: [name, part keys it fits, part key it is found in, held from the start, GM note]. */
+  keys?: [name: string, fits: string[], foundIn?: string, held?: boolean, note?: string][];
+  /** On alarm, someone locks the last part opened again. */
+  resecure?: boolean;
 }
 
 /** Builds a fresh lock (new ids every time) from a template. */
@@ -40,18 +55,28 @@ export function buildTemplate(ruleset: Ruleset, t: Template): Encounter {
   enc = { ...enc, nodes: enc.nodes.map((n) => ({ ...n, name: t.face.name, position: { x: t.face.x, y: 0 }, ...(t.face.content ? { content: t.face.content } : {}) })) };
   const ids: Record<string, string> = { entry: enc.nodes[0]!.id };
   for (const [key, type, parent, x, y, partial = {}] of t.specs) {
-    const { guardKeys, requiresKeys, ...rest } = partial;
+    const { guardKeys, requiresKeys, routeKeys, secretRouteKeys, latchFromKeys, effectKeys: _effects, ...rest } = partial;
     const parentId = ids[parent];
     if (!parentId) throw new Error(`Template ${t.id}: part "${key}" comes before its parent "${parent}"`);
+    const extra = [...(routeKeys ?? []), ...(secretRouteKeys ?? [])].map((k) => ids[k] ?? missing(t, k));
     const r = addNode(enc, type, {
       ...rest,
       parentId,
+      ...(extra.length ? { extraParentIds: extra } : {}),
+      ...(secretRouteKeys?.length ? { hiddenRoutes: secretRouteKeys.map((k) => ids[k]!) } : {}),
+      ...(latchFromKeys?.length ? { freeFrom: latchFromKeys.map((k) => ids[k] ?? missing(t, k)) } : {}),
       position: { x, y },
       guards: (guardKeys ?? []).map((k) => ids[k] ?? missing(t, k)),
       ...(requiresKeys ? { requires: requiresKeys.map((k) => ids[k] ?? missing(t, k)) } : {}),
     });
     enc = r.encounter;
     ids[key] = r.node.id;
+  }
+  // Mechanism effects can name parts further down the list, so they go in once every part exists.
+  for (const [key, , , , , partial = {}] of t.specs) {
+    if (!partial.effectKeys?.length) continue;
+    const effects = partial.effectKeys.map(([kind, k]) => ({ kind, nodeId: ids[k] ?? missing(t, k) }));
+    enc = { ...enc, nodes: enc.nodes.map((n) => (n.id === ids[key] ? { ...n, effects } : n)) };
   }
   const objectives: Objective[] = (t.objectives ?? []).map(([kind, key, label, rewards, hidden], i) => ({
     id: `goal-${i + 1}`,
@@ -70,6 +95,19 @@ export function buildTemplate(ruleset: Ruleset, t: Template): Encounter {
     ...(objectives.length ? { objectives } : {}),
     ...(t.objectiveMode ? { objectiveMode: t.objectiveMode } : {}),
     ...(t.loot ? { loot: t.loot } : {}),
+    ...(t.resecure ? { resecure: true } : {}),
+    ...(t.keys?.length
+      ? {
+          keys: t.keys.map(([name, fits, foundIn, held, note], i) => ({
+            id: `key-${i + 1}`,
+            name,
+            fits: fits.map((k) => ids[k] ?? missing(t, k)),
+            ...(foundIn ? { foundIn: ids[foundIn] ?? missing(t, foundIn) } : {}),
+            ...(held ? { held: true } : {}),
+            ...(note ? { note } : {}),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -356,6 +394,66 @@ export const TEMPLATES: Template[] = [
       ['root', undefined, 'Open the Guildmaster\'s Lock', [{ kind: 'lore', title: 'The empty chair', text: 'Whoever opens it may claim the Guildmaster\'s seat. The last one to try still limps.' }], true],
     ],
     objectiveMode: 'all',
+  },
+  {
+    id: 'stewards-office',
+    name: "Sample: The Steward's Office",
+    description:
+      'A quiet burglary with no trace left behind: two patrols on their own clocks, a key hidden in a false bottom, a wax impression of the door, a needle that fires when the lid lifts, a strongbox you could smash (and ruin the deeds), and locking up on the way out.',
+    shows: ['Keys', 'Wax impression', 'Hidden compartment', 'Smashing', 'Two patrols', 'Leave no trace', 'Mixed parts'],
+    face: { name: 'Office Door', x: 480, content: "The steward's office, second floor of the counting house. The night watch passes every few minutes; the steward himself comes back at midnight." },
+    settings: { noiseLimit: 8, takeTimeRounds: 10, partyLevel: 3, traceRounds: 12 },
+    specs: [
+      ['watch', 'trace', 'entry', 0, 160, { name: 'Night Watch', tier: 2, rounds: 12, variant: 'lockout', content: 'Two watchmen with a lantern. They try every door handle.' }],
+      ['steward', 'trace', 'entry', 0, 320, { name: 'The Steward Returns', tier: 3, rounds: 20, variant: 'located', content: 'The steward climbs the stairs, keys jingling.' }],
+      ['doorPins', 'directory', 'entry', 480, 160, { name: 'Door Pins', tier: 2, condition: 'rusted', content: "The door lock is old and crusted. A copy of the steward's key would be so much easier." }],
+      ['doorBolt', 'root', 'doorPins', 480, 300, { name: 'Door Bolt', tier: 2, content: 'The bolt slides back. The office smells of ink and candle wax.' }],
+      ['desk', 'directory', 'doorBolt', 300, 460, { name: 'Desk Drawer', tier: 1, condition: 'oiled', object: { ac: 15, hp: 3 } }],
+      ['ledger', 'data', 'desk', 300, 600, { name: 'Ledger', locked: false, content: 'Ordinary accounts. Too ordinary. The drawer seems shallow for its size.' }],
+      ['falseBottom', 'data', 'desk', 160, 600, { name: 'False Bottom', locked: false, hidden: true, searchDc: 15, content: 'The real accounts, and a heavy iron key tied with red thread.' }],
+      ['box', 'directory', 'doorBolt', 660, 460, { name: 'Iron Strongbox', tier: 4, maker: 'dwarven', object: { ac: 19, hp: 10, threshold: 5, fragile: true }, content: 'Dwarven iron. Hard to force, harder to smash, and whatever is inside would not survive it.' }],
+      ['deeds', 'data', 'box', 660, 600, { name: 'Coin and Deeds', locked: false, content: '40 gp in a purse, and the deeds to the warehouse on Tanner Street.' }],
+      ['needle', 'feedback', 'doorBolt', 840, 460, { name: 'Lid Needle', tier: 2, trigger: 'open', guardKeys: ['box'], hidden: true, content: 'A needle in the lid hinge, wet with something dark.' }],
+    ],
+    keys: [
+      ['Strongbox key', ['box'], 'falseBottom', false, 'Hidden in the false bottom of the desk drawer.'],
+      ["Steward's office key", ['doorBolt'], undefined, false, 'The steward wears it on his belt. Lift it, or take a wax impression of the door and cut your own.'],
+    ],
+    objectives: [
+      ['open', 'deeds', 'Take the deeds', [{ kind: 'loot', title: 'The deeds', text: 'The warehouse on Tanner Street is yours, if no one knows who took them.' }]],
+      ['relocked', 'doorBolt', 'Lock the office behind you'],
+      ['untouched', undefined, 'Leave no trace: spring no traps'],
+    ],
+  },
+  {
+    id: 'vestry',
+    name: 'Sample: The Vestry Reliquary',
+    description:
+      'Two ways in (a hard front lock, or a long crawl that lifts the bolt from inside), a secret way to the cabinet, a bell pull that works other parts, seals where any two of three will do, a lid that takes two pairs of hands, a plate that jams only the cabinet, and a sexton who locks up again when he hears you.',
+    shows: ['Two ways in', 'Secret way', 'One-way latch', 'Any 2 of 3', 'Two hands', 'Section jam', 'Mechanism', 'Re-securing'],
+    face: { name: 'Vestry Door', x: 480, content: 'The vestry of the Chapel of Saint Orrin. The reliquary is said to hold a saint\'s finger bone, and a purse of tithes.' },
+    settings: { noiseLimit: 8, traceRounds: 14, partyLevel: 3 },
+    resecure: true,
+    specs: [
+      ['sexton', 'trace', 'entry', 0, 160, { name: 'The Sexton', tier: 2, variant: 'lockout', content: 'Old Brannoc does his rounds with a lamp and a ring of keys. He checks every door he passes.' }],
+      ['front', 'directory', 'entry', 320, 160, { name: 'Front Lock', tier: 5, maker: 'dwarven', content: 'A dwarven lock with master pins. The quick way in, if you are good enough.' }],
+      ['panel', 'directory', 'entry', 760, 160, { name: 'Loose Side Panel', tier: 1, content: 'A warped board in the outside wall. It gives with a little work.' }],
+      ['crawl', 'directory', 'panel', 760, 300, { name: 'Crawlspace Hatch', tier: 1, content: 'A cramped crawl under the floor. It comes up just inside the vestry door.' }],
+      ['bolt', 'root', 'front', 480, 300, { name: 'Vestry Bolt', tier: 3, routeKeys: ['crawl'], latchFromKeys: ['crawl'], content: 'From inside, the bolt is just a handle. It lifts with no trouble at all.' }],
+      ['pull', 'control', 'bolt', 200, 460, { name: 'Bell Pull', locked: false, effectKeys: [['open', 'sealC'], ['reveal', 'niche']], content: 'A velvet rope. Pulling it gently turns a wheel behind the panelling, not the bell.' }],
+      ['niche', 'data', 'bolt', 200, 600, { name: 'Wall Niche', locked: false, hidden: true, searchDc: 15, content: 'A prayer card tucked behind a candle: "Benedicite", underlined twice.' }],
+      ['cabinet', 'directory', 'bolt', 560, 460, { name: 'Cabinet Doors', tier: 2, password: 'Benedicite', secretRouteKeys: ['crawl'], content: 'Carved oak doors. A loose plank in the crawlspace runs right under them.' }],
+      ['sealA', 'directory', 'cabinet', 400, 600, { name: "Saint's Seal", tier: 2 }],
+      ['sealB', 'directory', 'cabinet', 560, 600, { name: "Martyr's Seal", tier: 2 }],
+      ['sealC', 'directory', 'cabinet', 720, 600, { name: "Abbot's Seal", tier: 3 }],
+      ['plate', 'lockout', 'cabinet', 880, 600, { name: 'Jamming Plate', tier: 2, lockoutScope: 'section', guardKeys: ['sealA', 'sealB', 'sealC'], trigger: 'fail5', content: 'A brass plate that drops behind the seals if one is forced.' }],
+      ['lid', 'directory', 'sealB', 560, 760, { name: 'Reliquary Lid', tier: 2, routeKeys: ['sealA', 'sealC'], requiresKeys: ['sealA', 'sealB', 'sealC'], requiresCount: 2, partner: true, content: 'A heavy lid. Any two seals free it, but it takes one person to hold it up and another to work the catch.' }],
+      ['relic', 'data', 'lid', 560, 920, { name: 'Relic and Tithes', locked: false, content: 'A finger bone in a silver sleeve, and 60 gp in tithes.' }],
+    ],
+    objectives: [
+      ['open', 'relic', 'Take the relic', [{ kind: 'loot', title: 'The relic', text: 'A finger bone in a silver sleeve, and 60 gp in tithes.' }]],
+      ['quiet', undefined, 'Keep the sexton from raising the alarm'],
+    ],
   },
 ];
 

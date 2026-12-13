@@ -823,3 +823,19 @@ body.reduce-motion .patrol-lantern { animation: none; }
   100% { transform: translate(-10px, -420px); opacity: 0; }
 }
 body.reduce-motion .victory::before, body.reduce-motion .victory::after { display: none; }
+
+/* Leave-no-trace goals, key ring and key picker */
+.goals .goal--broken { color: #c46a5a; text-decoration: line-through; }
+.keyring .keys { list-style: none; margin: 0.3rem 0; padding: 0; }
+.keyring .keys li { padding: 0.15rem 0; }
+.key-picker { align-items: flex-end; gap: 0.5rem; margin: 0.4rem 0; }
+
+/* Two ways in: secret ways are faint, one-way latches are dashed bronze. */
+.iron--secret { opacity: 0.35; }
+.iron--secret .iron-bar__body { stroke-dasharray: 6 6; }
+.iron--latch .iron-bar__body, .iron--latch .iron-chain__edge { stroke: #a87a3a; }
+.routes { list-style: none; padding: 0; margin: 0.3rem 0; }
+.routes li { padding: 0.3rem 0; border-top: 1px solid var(--line); }
+.routes__actions { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.2rem; }
+.routes__actions .btn { padding: 0.15rem 0.45rem; font-size: 0.75rem; }
+.effects__row { display: flex; gap: 0.3rem; align-items: center; margin: 0.2rem 0; }

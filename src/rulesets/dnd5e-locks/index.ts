@@ -71,6 +71,8 @@ export function levelBand(level: number): 0 | 1 | 2 | 3 {
   return level <= 4 ? 0 : level <= 10 ? 1 : level <= 16 ? 2 : 3;
 }
 
+/** The lock, or any part of it with a condition of its own, is in this condition. */
+const hasCondition = (enc: Encounter, c: string) => getSetting<string>(dnd5eLocks, enc, 'condition') === c || enc.nodes.some((n) => n.condition === c);
 const modChoice = (enc: Encounter, key: string) => (getSetting<string>(dnd5eLocks, enc, key) === 'roll' ? 'roll' : 'dc');
 
 export const dnd5eLocks: Ruleset = {
@@ -113,6 +115,7 @@ export const dnd5eLocks: Ruleset = {
     { key: 'maker', label: "Maker's mark", type: 'string', default: 'none', options: ['none', 'dwarven', 'elven', 'gnomish', 'guild'], help: 'dwarven: heavy iron, DC +5 to force. elven: whisper-quiet (failures make no noise) and you feel the pins from further off. gnomish: a hidden spring jabs the first time a pick fails by 5 or more (1d4 piercing). guild: a thieves\' cant mark hints at the traps.' },
     { key: 'condition', label: 'Condition', type: 'string', default: 'sound', options: ['sound', 'rusted', 'oiled', 'frozen', 'flooded'], help: 'rusted: disadvantage to pick, DC -5 to force. oiled: advantage to pick. frozen or flooded: it must be thawed or drained (3 rounds) before it can be picked.' },
     { key: 'curse', label: 'Curse', type: 'string', default: 'none', options: ['none', 'mimic', 'soulbound', 'spiteful'], help: 'mimic: the lock is a mimic and bites on failed picks. soulbound: the lock whispers on every failed pick (Wisdom save or frightened). spiteful: the lock fights back; a pick failed by 5 or more springs the last part you opened shut again. Anyone may study the lock first (Wisdom (Insight), DC 15) to spot a curse and take away its surprise.' },
+    { key: 'takeTimeRounds', label: 'Taking your time (rounds)', type: 'number', default: 10, help: 'With no pressure, a picker who could make the DC at all can work a part slowly until it gives: this many rounds pass (patrols keep walking), traps that fire on a failure still go off once, and then it opens. 0 turns it off.' },
     { key: 'noiseLimit', label: 'Noise before the watch comes', type: 'number', default: 10, help: 'Failed picks, snapped picks, forcing and Knock all make noise. At this much, every alarm rings, patrols set out, and a patrol already on its way hurries 2 rounds. 0 turns the noise meter off.' },
     { key: 'modRushing', label: 'Rushing (in combat) gives', type: 'string', default: 'dc', options: ['dc', 'roll'], help: '"dc" = DC +5, "roll" = disadvantage. Homebrew.' },
   ],
@@ -218,8 +221,8 @@ export const dnd5eLocks: Ruleset = {
       { id: 'mage-hand', label: 'Working it with Mage Hand at range', dc: 0, mode: 'disadvantage', help: 'Homebrew; Arcane Trickster Mage Hand Legerdemain ignores this.' },
       { id: 'rushing', label: 'Rushing (in combat)', dc: rush === 'dc' ? 5 : 0, mode: rush === 'roll' ? 'disadvantage' : null },
       { id: 'feedback', label: 'Poisoned', dc: 0, mode: 'disadvantage' },
-      ...(getSetting<string>(dnd5eLocks, enc, 'condition') === 'rusted' ? [{ id: 'rusted', label: 'Rusted lock', dc: 0, mode: 'disadvantage' as const }] : []),
-      ...(getSetting<string>(dnd5eLocks, enc, 'condition') === 'oiled' ? [{ id: 'oiled', label: 'Oiled lock', dc: 0, mode: 'advantage' as const }] : []),
+      ...(hasCondition(enc, 'rusted') ? [{ id: 'rusted', label: 'Rusted lock', dc: 0, mode: 'disadvantage' as const }] : []),
+      ...(hasCondition(enc, 'oiled') ? [{ id: 'oiled', label: 'Oiled lock', dc: 0, mode: 'advantage' as const }] : []),
     ];
   },
   defaultTrigger: {

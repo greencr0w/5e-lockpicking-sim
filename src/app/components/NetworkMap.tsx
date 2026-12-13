@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Background, BackgroundVariant, Controls, getSmoothStepPath, Handle, Position, ReactFlow, ReactFlowProvider } from '@xyflow/react';
 import type { Connection, Edge, EdgeProps, Node, NodeChangeset, NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
@@ -12,6 +12,12 @@ export interface MapItem {
   name: string;
   tier: number;
   parentId: string | null;
+  /** Other ways in: more parents, drawn as extra links. */
+  extraParentIds?: string[];
+  /** Secret ways in (parent ids): drawn faint, like parts hidden from players. */
+  secretRouteIds?: string[];
+  /** One-way latches (parent ids): opens freely from that side. */
+  freeRouteIds?: string[];
   position: XY;
   dc?: number;
   /** Open in play, or "starts unlocked" in the editor. */
@@ -79,11 +85,16 @@ const nodeTypes = { net: NetNodeView };
  * Links drawn as ironwork: an open link is a forged bar with rivet heads at each end,
  * a locked one is a hanging chain (oval links, with the edge-on links between them).
  */
-function IronEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<Edge<{ open: boolean }>>) {
-  const [path] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 0 });
+type IronData = { open: boolean; secret?: boolean; extra?: boolean; latch?: boolean };
+
+function IronEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<Edge<IronData>>) {
+  // A second way in bends just above its target, so it doesn't run along another part's row of children.
+  const centerY = data?.extra && targetY - sourceY > 60 ? targetY - 26 : undefined;
+  const [path] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 0, centerY });
+  const cls = `${data?.secret ? ' iron--secret' : ''}${data?.latch ? ' iron--latch' : ''}`;
   if (data?.open) {
     return (
-      <g className="iron-bar" pointerEvents="none">
+      <g className={`iron-bar${cls}`} pointerEvents="none">
         <path d={path} className="iron-bar__shadow" fill="none" />
         <path d={path} className="iron-bar__body" fill="none" />
         <path d={path} className="iron-bar__shine" fill="none" transform="translate(-1 -1)" />
@@ -93,7 +104,7 @@ function IronEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
     );
   }
   return (
-    <g className="iron-chain" pointerEvents="none">
+    <g className={`iron-chain${cls}`} pointerEvents="none">
       <path d={path} className="iron-chain__links" fill="none" />
       <path d={path} className="iron-chain__holes" fill="none" />
       <path d={path} className="iron-chain__edge" fill="none" />
@@ -109,8 +120,8 @@ export interface NetworkMapProps {
   onSelect(id: string | null): void;
   editable?: boolean;
   onMove?(id: string, pos: XY): void;
-  /** Editor: dragging from parent to child sets the child's parent. */
-  onLink?(childId: string, parentId: string): void;
+  /** Editor: dragging from parent to child sets the child's parent (with Shift held: adds another way in). */
+  onLink?(childId: string, parentId: string, addRoute: boolean): void;
   onDelete?(id: string): void;
   snap?: boolean;
 }
@@ -133,20 +144,35 @@ function MapInner({ items, selectedId, onSelect, editable = false, onMove, onLin
     setNodes(toFlow(items, selectedId, editable));
   }, [items, selectedId, editable]);
 
+  // Shift held while dragging a link adds a way in instead of changing the parent.
+  const shift = useRef(false);
+  useEffect(() => {
+    if (!editable) return;
+    const on = (e: KeyboardEvent) => (shift.current = e.shiftKey);
+    window.addEventListener('keydown', on);
+    window.addEventListener('keyup', on);
+    return () => {
+      window.removeEventListener('keydown', on);
+      window.removeEventListener('keyup', on);
+    };
+  }, [editable]);
+
   const edges: Edge[] = useMemo(() => {
     const ids = new Set(items.map((i) => i.id));
-    return items
-      .filter((i) => i.parentId && ids.has(i.parentId))
-      .map((i) => ({
-        id: `${i.parentId}->${i.id}`,
-        source: i.parentId!,
-        target: i.id,
-        type: 'iron',
-        data: { open: i.open },
-        className: i.open ? 'edge-open' : 'edge-locked',
-        selectable: false,
-        deletable: false,
-      }));
+    return items.flatMap((i) =>
+      [i.parentId, ...(i.extraParentIds ?? [])]
+        .filter((p, k, all): p is string => !!p && ids.has(p) && all.indexOf(p) === k)
+        .map((p, k) => ({
+          id: `${p}->${i.id}`,
+          source: p,
+          target: i.id,
+          type: 'iron',
+          data: { open: i.open, secret: !!i.secretRouteIds?.includes(p), extra: k > 0, latch: !!i.freeRouteIds?.includes(p) },
+          className: i.open ? 'edge-open' : 'edge-locked',
+          selectable: false,
+          deletable: false,
+        })),
+    );
   }, [items]);
 
   return (
@@ -159,7 +185,7 @@ function MapInner({ items, selectedId, onSelect, editable = false, onMove, onLin
       onNodeClick={(_, n) => onSelect(n.id)}
       onPaneClick={() => onSelect(null)}
       onNodeDragStop={(_, n) => onMove?.(n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) })}
-      onConnect={(c: Connection) => c.source && c.target && onLink?.(c.target, c.source)}
+      onConnect={(c: Connection) => c.source && c.target && onLink?.(c.target, c.source, shift.current)}
       onNodesDelete={(ns) => ns.forEach((n) => onDelete?.(n.id))}
       nodesDraggable={editable}
       nodesConnectable={editable}

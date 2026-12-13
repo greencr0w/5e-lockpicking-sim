@@ -153,6 +153,31 @@ export function Help() {
             <strong>Lock settings</strong> (click empty space on the map): the maker's mark (dwarven, elven, gnomish, guild), its condition (rusted, oiled, frozen,
             flooded), a curse (mimic, soulbound), the noise limit, picks breaking, and how long patrols and distractions take.
           </li>
+          <li>
+            <strong>Keys.</strong> Add keys under Lock settings, then tick <em>Keys that fit</em> on a part. The party can start with a key, or find it in a part
+            as it opens. Players can also take a wax impression of a keyhole and cut their own copy.
+          </li>
+          <li>
+            <strong>Parts with their own make.</strong> Any part can have its own maker's mark, condition and curse, and can be made smashable (AC, HP,
+            threshold). A concealed part has a search DC; players find it by searching the part it sits in.
+          </li>
+          <li>
+            <strong>Leave no trace.</strong> In Victory goals, add <em>the watch never hears</em> or <em>no trap goes off</em>. On a part, tick
+            <em> Lock it again behind you</em> to make locking up a goal.
+          </li>
+          <li>
+            <strong>Two ways in.</strong> Hold Shift while you drag a link to give a part a second way in, or use <em>Ways in</em> on its panel. Any one open
+            way reaches it. Tick <em>Secret</em> for a hidden way that only Inspect, a search of the part it starts from, a mechanism or you can reveal. Tick{' '}
+            <em>Latch from this side</em> for a door that opens by hand from inside.
+          </li>
+          <li>
+            <strong>Gates and helpers.</strong> <em>Needs open first</em> can ask for all the ticked parts or any number of them (two seals of three).{' '}
+            <em>Takes two pairs of hands</em> means someone must Help before it can be worked. A jamming plate can jam just its own section of the lock.
+          </li>
+          <li>
+            <strong>Mechanisms</strong> can open, disarm, reveal or lock other parts when worked. With <em>Re-secure on alarm</em> under Lock settings,
+            someone locks the last part the party opened when the watch comes. A command word that worked once is offered again on other parts.
+          </li>
           <li>Your work saves by itself. Use Export now and then to keep a backup file.</li>
         </ul>
 
@@ -168,6 +193,12 @@ export function Help() {
           <dd>While active, every other part is DC +10. Suppress it (Knock, or opening it) or end it (Dispel Magic).</dd>
           <dt>Patrol</dt>
           <dd>A countdown to the watch arriving. Distract it, keep quiet, or be gone before it ends.</dd>
+          <dt>Help</dt>
+          <dd>Another character steadies the wrench: the next pick on that part has advantage.</dd>
+          <dt>Take your time</dt>
+          <dd>With no pressure, a part you could open on a 20 opens after 10 rounds. Patrols keep walking, and traps that fire on a failure still go off once.</dd>
+          <dt>Smash</dt>
+          <dd>Attack a part against its AC. At 0 HP it breaks open for good. Loud, and it can ruin what is inside.</dd>
           <dt>Expertise</dt>
           <dd>Doubles the proficiency bonus on thieves' tools checks. Rogues get it at level 1.</dd>
         </dl>

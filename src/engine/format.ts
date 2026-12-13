@@ -2,8 +2,8 @@ import { ENCOUNTER_FORMAT_VERSION, validateGraph } from './encounter';
 import { readPuzzle } from './puzzle';
 import { COMPLICATIONS } from './complications';
 import { readWard } from './arcana';
-import { NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
-import type { Encounter, NetNode, NodeType, Objective, Reward, TrapTrigger } from './types';
+import { CONTROL_EFFECT_KINDS, NODE_TYPES, TRAP_TRIGGERS, isCountermeasure } from './types';
+import type { ControlEffect, Encounter, KeyDef, NetNode, NodeType, Objective, Reward, TrapTrigger } from './types';
 
 export const EXPORT_KIND_ENCOUNTER = 'eghs-encounter';
 export const EXPORT_KIND_LIBRARY = 'eghs-library';
@@ -89,7 +89,7 @@ function readObjectives(v: unknown): Objective[] {
   return v
     .filter(isObj)
     .slice(0, 50)
-    .filter((o) => typeof o.id === 'string' && ['root', 'open', 'control', 'gm'].includes(o.kind as string))
+    .filter((o) => typeof o.id === 'string' && ['root', 'open', 'control', 'gm', 'quiet', 'untouched', 'relocked'].includes(o.kind as string))
     .map((o) => {
       const rewards = readRewards(o.rewards);
       return {
@@ -130,9 +130,75 @@ function readNode(raw: unknown, i: number): NetNode {
     ...(raw.magical === true ? { magical: true } : {}),
     ...(readPuzzle(raw.puzzle) ? { puzzle: readPuzzle(raw.puzzle) } : {}),
     ...(readWard(raw.ward) ? { ward: readWard(raw.ward) } : {}),
+    ...readLockExtras(raw),
+    ...(Array.isArray(raw.extraParentIds) && raw.extraParentIds.length
+      ? { extraParentIds: raw.extraParentIds.map((g, j) => str(g, `${at} route ${j + 2}`)) }
+      : {}),
+    ...(Array.isArray(raw.hiddenRoutes) && raw.hiddenRoutes.length ? { hiddenRoutes: raw.hiddenRoutes.map((g, j) => str(g, `${at} secret route ${j + 1}`)) } : {}),
+    ...(Array.isArray(raw.freeFrom) && raw.freeFrom.length ? { freeFrom: raw.freeFrom.map((g, j) => str(g, `${at} latch ${j + 1}`)) } : {}),
+    ...(typeof raw.requiresCount === 'number' && raw.requiresCount >= 1 ? { requiresCount: Math.floor(raw.requiresCount) } : {}),
+    ...(raw.partner === true ? { partner: true } : {}),
+    ...(raw.lockoutScope === 'section' ? { lockoutScope: 'section' as const } : {}),
+    ...readEffects(raw.effects, at),
     position: { x: num(pos.x ?? 0, `${at} x`), y: num(pos.y ?? 0, `${at} y`) },
     parentId: raw.parentId == null ? null : str(raw.parentId, `${at} parentId`),
   };
+}
+
+function readEffects(raw: unknown, at: string): { effects?: ControlEffect[] } {
+  if (!Array.isArray(raw)) return {};
+  const list: ControlEffect[] = [];
+  raw.forEach((e, j) => {
+    if (!isObj(e)) throw new ImportError(`${at} effect ${j + 1} is not an object`);
+    const kind = str(e.kind, `${at} effect ${j + 1} kind`);
+    if (!(CONTROL_EFFECT_KINDS as readonly string[]).includes(kind)) throw new ImportError(`${at} effect ${j + 1} has unknown kind "${kind}"`);
+    list.push({ kind: kind as ControlEffect['kind'], nodeId: str(e.nodeId, `${at} effect ${j + 1} part`) });
+  });
+  return list.length ? { effects: list } : {};
+}
+
+const TRAITS: Record<'maker' | 'condition' | 'curse', string[]> = {
+  maker: ['none', 'dwarven', 'elven', 'gnomish', 'guild'],
+  condition: ['sound', 'rusted', 'oiled', 'frozen', 'flooded'],
+  curse: ['none', 'mimic', 'soulbound', 'spiteful'],
+};
+
+/** Lock games: a part's own traits, search DC, object stats, timer length and the contents a vial ruins. */
+function readLockExtras(raw: Record<string, unknown>): Partial<NetNode> {
+  const out: Partial<NetNode> = {};
+  const int = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : undefined);
+  for (const k of ['maker', 'condition', 'curse'] as const) if (typeof raw[k] === 'string' && TRAITS[k].includes(raw[k] as string)) out[k] = raw[k] as string;
+  const sdc = int(raw.searchDc, 1, 40);
+  if (sdc !== undefined) out.searchDc = sdc;
+  const rounds = int(raw.rounds, 1, 600);
+  if (rounds !== undefined) out.rounds = rounds;
+  if (Array.isArray(raw.ruins)) out.ruins = raw.ruins.filter((x): x is string => typeof x === 'string').slice(0, 50);
+  if (isObj(raw.object)) {
+    const ac = int(raw.object.ac, 1, 40);
+    const hp = int(raw.object.hp, 1, 999);
+    if (ac !== undefined && hp !== undefined) {
+      const th = int(raw.object.threshold, 1, 100);
+      out.object = { ac, hp, ...(th ? { threshold: th } : {}), ...(raw.object.fragile === true ? { fragile: true } : {}) };
+    }
+  }
+  return out;
+}
+
+/** Lock games: keys. Each must fit at least one part that exists. */
+function readKeys(v: unknown, nodeIds: Set<string>): KeyDef[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter(isObj)
+    .slice(0, 50)
+    .filter((k) => typeof k.id === 'string' && k.id)
+    .map((k) => ({
+      id: k.id as string,
+      name: typeof k.name === 'string' && k.name ? k.name.slice(0, 80) : 'Key',
+      fits: Array.isArray(k.fits) ? k.fits.filter((id): id is string => typeof id === 'string' && nodeIds.has(id)) : [],
+      ...(typeof k.foundIn === 'string' && nodeIds.has(k.foundIn) ? { foundIn: k.foundIn } : {}),
+      ...(k.held === true ? { held: true } : {}),
+      ...(typeof k.note === 'string' && k.note ? { note: k.note.slice(0, 500) } : {}),
+    }));
 }
 
 /** Upgrades an older encounter object to the current format. Add a step per version. */
@@ -188,6 +254,12 @@ export function readEncounter(raw: unknown): Encounter {
     ...(m.objectiveMode === 'any' ? { objectiveMode: 'any' as const } : {}),
     ...readExtras(m),
     ...(m.tutorial === true ? { tutorial: true } : {}),
+    ...(m.resecure === true ? { resecure: true } : {}),
+    ...(() => {
+      const ids = new Set((m.nodes as unknown[]).filter(isObj).map((n) => n.id).filter((id): id is string => typeof id === 'string'));
+      const keys = readKeys(m.keys, ids);
+      return keys.length ? { keys } : {};
+    })(),
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : now,
     updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : now,
   };

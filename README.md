@@ -66,6 +66,33 @@ All of these are GM options, off by default. Minigames give an edge (advantage o
 | --- | --- |
 | ![The Demo heist in planning: the scouting check panel, the complications deck and the chronicle showing intel gathered](docs/screenshots/extras-planning.jpg) | ![The Gilded Seal's sliding-tile puzzle as an edge puzzle, three moves in](docs/screenshots/puzzle-tiles.jpg) |
 
+## Keys, smashing and leaving no trace
+
+Try **Sample: The Steward's Office** to see these together.
+
+- **Keys:** add keys under Lock settings and tick the parts each one fits. The party can start with a key or find it in a part (a strongbox, a false bottom) as that part opens. A key turns quietly and sets the pins in front of it. Players never see which parts a key fits until they try it. They can also press **wax into a keyway** and cut their own copy later (an hour's work, DC 15, or DC 20 for dwarven work).
+- **Mixed parts:** a part can have its own maker's mark, condition and curse, so a rusted gate can stand in front of an oiled strongbox. A frozen part is thawed on its own.
+- **Help and patience:** another character can take the Help action for advantage on the next pick. With no pressure, **Take your time** opens a part the picker could make on a 20. It takes 10 rounds by default, patrols keep walking, and traps that fire on a failure still go off once.
+- **Traps that fire on opening:** a needle in the lid or a plate underfoot goes off when the part opens, however it was opened.
+- **Hidden places:** concealed parts are found by searching the part they sit in (Investigation, DC 15 or your own).
+- **Smashing:** give a part DMG object stats (AC, HP, an optional damage threshold). It's loud, and a fragile part ruins whatever is inside.
+- **Several patrols and vials:** each patrol or acid vial keeps its own clock, and a vial can be set to ruin only certain contents.
+- **Leave no trace:** goals such as *the watch never hears* and *no trap goes off* hold until they break, and *lock it again behind you* needs the party to relock a part, with a key or with picks.
+
+- **Two ways in:** a part can sit behind more than one part (Shift-drag in the editor). Any one open way reaches it. A way in can be **secret** until Inspect, a search or a mechanism finds it, or a **one-way latch** that opens by hand from inside.
+- **Gates and helpers:** a part can need *any two of three* seals rather than all of them, or **two pairs of hands** (someone Helps first). A **jamming plate** can jam just its own section.
+- **Mechanisms and re-securing:** a lever or bell pull can open, disarm, reveal or lock other parts. With *re-secure on alarm*, the watch locks the last part the party opened. Command words that worked once are offered on other parts.
+
+Try **Sample: The Vestry Reliquary** to see those.
+
+| Two ways in, in the editor | Any two seals, two pairs of hands |
+| --- | --- |
+| ![The Vestry Reliquary in the editor: Cabinet Doors selected, with its Ways in list (the Vestry Bolt, and a secret way from the Crawlspace Hatch)](docs/screenshots/ways-in-editor.jpg) | ![The Vestry Reliquary run: the bolt lifted from the crawlspace side, two seals set, and the Reliquary Lid asking someone to hold it steady](docs/screenshots/ways-in-run.jpg) |
+
+| Keys, smashing, two patrols | Locking up behind you |
+| --- | --- |
+| ![The Steward's Office run: the Night Watch with the Steward behind it, and the strongbox panel with Try a key, wax impression and Smash it](docs/screenshots/keys-smash.jpg) | ![The Door Bolt panel with Lock it again behind you: a key from the ring or a thieves' tools check](docs/screenshots/relock.jpg) |
+
 ## Screenshots
 
 **The map (GM).** The whole lock at a glance: parts the players have felt glow, dim ones are still hidden. The chronicle on the right records every click, slip and footstep.
