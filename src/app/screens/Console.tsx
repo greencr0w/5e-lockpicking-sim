@@ -24,11 +24,15 @@ const ABILITY: Record<string, string> = { Str: 'Strength', Dex: 'Dexterity', Con
 /** How a hint check reads for each mechanical puzzle. */
 const STUDY_VERB: Record<string, string> = { dial: 'Listen at', wards: 'Peer into', levers: 'Feel out' };
 
+const EFFECT_VERB: Record<string, string> = { open: 'opens', disarm: 'disarms', reveal: 'reveals', lock: 'locks' };
+
 const BLOCK_TEXT: Record<string, string> = {
   'not-discovered': 'Players have not found this part yet.',
   'parent-locked': 'Other parts must be opened or set first.',
   'requires-open': 'Other parts must be open first.',
   'locked-out': 'The lock is jammed.',
+  'locked-out-section': 'A jamming plate has frozen this part of the lock.',
+  partner: 'This part takes two pairs of hands: someone must hold it (Help) while another works it.',
   puzzle: 'Solve the puzzle to go on.',
   disconnected: 'This picker has stepped away from the lock.',
   patrol: 'A patrol cannot be picked. Distract it from the patrol panel at the top.',
@@ -173,6 +177,9 @@ export function Console({
     if (n.gm?.membersOnly) tags.push('ARCANE');
     if (n.edge && !n.unlocked) tags.push('EDGE');
     if (n.dcMod && !n.unlocked) tags.push(`DC ${n.dcMod > 0 ? '+' : ''}${n.dcMod}`);
+    if (!n.unlocked && n.requires?.length && n.block === 'requires-open') tags.push('NEEDS OTHERS');
+    if (!n.unlocked && n.partner) tags.push('TWO HANDS');
+    if (view.lockout?.section?.includes(n.id) && !n.unlocked) (tags.push('FROZEN'), (tone ??= 'warn'));
     if (n.ward && !n.ward.ended) tags.push(n.ward.suppressed ? 'WARD QUIET' : n.ward.kind ? n.ward.kind.toUpperCase() : 'AURA');
     return {
       id: n.id,
@@ -180,6 +187,9 @@ export function Console({
       name: n.name,
       tier: n.tier,
       parentId: n.parentId,
+      extraParentIds: n.extraParentIds,
+      secretRouteIds: n.gm?.secretRoutes?.filter((r) => !r.found).map((r) => r.parentId),
+      freeRouteIds: n.freeFrom,
       position: n.position,
       dc: n.type === 'entry' ? undefined : n.dc,
       open: n.unlocked,
@@ -387,6 +397,7 @@ export function Console({
                   },
                   gmUnlock: (unlocked) => act({ type: 'gmUnlock', nodeId: node.id, unlocked }),
                   gmDiscover: (discovered) => act({ type: 'gmDiscover', nodeId: node.id, discovered }),
+                  gmRoute: (parentId, found) => act({ type: 'gmRoute', nodeId: node.id, parentId, found }),
                   gmFire: () => act({ type: 'gmFire', nodeId: node.id }),
                   gmArm: (armed) => act({ type: 'gmArm', nodeId: node.id, armed }),
                   gmThreat: (patch) => act({ type: 'gmThreat', nodeId: node.id, patch }),
@@ -688,7 +699,7 @@ function Alerts({
       )}
       {view.lockout && (
         <div className="alert alert--danger" role="alert">
-          <strong>JAMMED</strong> {view.lockout.nodeName} has jammed the lock.
+          <strong>JAMMED</strong> {view.lockout.nodeName} has jammed {view.lockout.section ? 'its own section of the lock. Parts elsewhere can still be worked' : 'the lock'}.
           {canAct && <details>
             <summary>Clear the jam</summary>
             <CheckForm ruleset={ruleset} title="Clear the jam" check={ruleset.checks.lockoutBypass} dc={view.lockout.dc} onSubmit={act.lockoutBypass} />
@@ -794,6 +805,7 @@ interface NodeActions {
   hack(c: CheckInput): void;
   listen(c: CheckInput): void;
   password(pw: string): void;
+  gmRoute(parentId: string, found: boolean): void;
   rootOpen(): void;
   spot(c: CheckInput): void;
   use(): void;
@@ -959,6 +971,13 @@ function NodePanel({
         </>
       )}
 
+      {canAct && node.block === 'partner' && !node.unlocked && (
+        <div className="btn-row">
+          <button className="btn btn--primary" onClick={act.helpPick} title="The Help action: one character holds the part steady so another can work it">
+            Hold it steady (Help)
+          </button>
+        </div>
+      )}
       {canAct && node.keyable && (view.keyring?.length ?? 0) > 0 && <KeyPicker keys={view.keyring!} label={`Try a key in ${node.name}`} onPick={act.useKey} />}
       {canAct && !node.unlocked && !node.erased && !node.destroyed && !isCountermeasure(node.type) && node.type !== 'threat' && node.type !== 'entry' && (
         <div className="lockcraft">
@@ -971,6 +990,7 @@ function NodePanel({
             </details>
           )}
           {node.breakable && <Smash node={node} ruleset={ruleset} onSubmit={act.strike} />}
+          {node.hackable && <WordForm onTry={act.password} known={view.knownPasswords} open={!!view.knownPasswords?.length} />}
           <details>
             <summary>Search for traps</summary>
             <CheckForm ruleset={ruleset} title={`Search ${node.name} for traps`} check="Wisdom (Perception) or Intelligence (Investigation)" onSubmit={act.searchTraps} modifiers={modifiers} feedback={hacker?.feedback} />
@@ -996,8 +1016,8 @@ function NodePanel({
 
       {!node.unlocked && !node.hackable && !node.rootOpenable && !node.erased && !node.destroyed && node.type !== 'threat' && (
         <p className="hint">
-          {view.lockout
-            ? BLOCK_TEXT['locked-out']
+          {view.lockout && (!view.lockout.section || view.lockout.section.includes(node.id))
+            ? BLOCK_TEXT[view.lockout.section ? 'locked-out-section' : 'locked-out']
             : hacker && hacker.status !== 'connected'
               ? BLOCK_TEXT.disconnected
               : gm && !node.gm?.discovered
@@ -1058,6 +1078,17 @@ function NodePanel({
             {node.gm.password ? ` · key word "${node.gm.password}"` : ''}
             {node.gm.decoyOf ? ` · FALSE SET from ${node.gm.decoyOf}` : ''}
           </p>
+          {node.gm.effects?.length ? <p className="hint">Working it: {node.gm.effects.map((e) => `${EFFECT_VERB[e.kind]} ${nameOf(e.nodeId)}`).join(', ')}</p> : null}
+          {node.gm.secretRoutes?.map((r) => (
+            <div key={r.parentId} className="btn-row">
+              <span className="hint">
+                Secret way in from {nameOf(r.parentId)}: {r.found ? 'found' : 'not found yet'}
+              </span>
+              <button className="btn" onClick={() => act.gmRoute(r.parentId, !r.found)}>
+                {r.found ? 'Hide it again' : 'Reveal it'}
+              </button>
+            </div>
+          ))}
           {isCountermeasure(node.type) && (
             <p className="hint">
               Trigger: {node.gm.trigger} · guards {node.gm.guards.map(nameOf).join(', ') || 'nothing'} ·{' '}
@@ -1248,6 +1279,38 @@ function Hackers({
           </button>
         )}
       </div>
+    </details>
+  );
+}
+
+/** Speak a command word or try a combination; words that worked before are offered as buttons. */
+function WordForm({ onTry, known, open }: { onTry(word: string): void; known?: string[]; open: boolean }) {
+  return (
+    <details open={open}>
+      <summary>Speak a word or dial a combination</summary>
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = e.currentTarget;
+          const v = (new FormData(f).get('word') as string).trim();
+          if (v) onTry(v);
+          f.reset();
+        }}
+      >
+        <input name="word" placeholder="Word or combination" aria-label="Word or combination" autoComplete="off" />
+        <button className="btn">Try</button>
+      </form>
+      {!!known?.length && (
+        <div className="btn-row">
+          <span className="hint">Words that worked before:</span>
+          {known.map((k) => (
+            <button key={k} type="button" className="btn" onClick={() => onTry(k)} title={`Try "${k}" here`}>
+              {k}
+            </button>
+          ))}
+        </div>
+      )}
     </details>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, buildView, exportEncounter, importFile, puzzleProblems, startSession, validateGraph } from '../src/engine';
+import { applyAction, buildView, nodeState, exportEncounter, importFile, puzzleProblems, startSession, validateGraph } from '../src/engine';
 import type { Action, CheckInput, Encounter, Session } from '../src/engine';
 import { dnd5eLocks as rs } from '../src/rulesets/dnd5e-locks';
 import { TEMPLATES, TUTORIAL_PARTS, buildTemplate } from '../src/app/templates';
@@ -98,5 +98,34 @@ describe('tutorial', () => {
     let s = startSession(enc, rs);
     s = applyAction(enc, s, rs, { type: 'dispel', nodeId: id(TUTORIAL_PARTS.bolt), slot: 3 }, gm);
     expect(TUTORIAL_STEPS[6]!.done(buildView(enc, s, rs, { gm: true }), null)).toBe(true);
+  });
+});
+
+describe('vestry reliquary sample', () => {
+  const enc: Encounter = buildTemplate(rs, TEMPLATES.find((tp) => tp.id === 'vestry')!);
+  const id = (name: string) => enc.nodes.find((n) => n.name === name)!.id;
+  const open = (s: Session, name: string) => nodeState(s, id(name)).unlocked;
+
+  it('can be won the long way round', () => {
+    let s: Session = startSession(enc, rs);
+    const act = (a: Action) => (s = applyAction(enc, s, rs, a, gm));
+    act({ type: 'hack', nodeId: id('Loose Side Panel'), check: t(30) });
+    act({ type: 'hack', nodeId: id('Crawlspace Hatch'), check: t(30) });
+    // The bolt lifts by hand from the crawlspace side.
+    expect(open(s, 'Vestry Bolt')).toBe(true);
+    // The bell pull opens one seal and shows the niche.
+    act({ type: 'useControl', nodeId: id('Bell Pull') });
+    expect(open(s, "Abbot's Seal")).toBe(true);
+    expect(s.nodes[id('Wall Niche')]?.discovered).toBe(true);
+    act({ type: 'password', nodeId: id('Cabinet Doors'), text: 'benedicite' });
+    expect(open(s, 'Cabinet Doors')).toBe(true);
+    act({ type: 'hack', nodeId: id("Saint's Seal"), check: t(30) });
+    act({ type: 'hack', nodeId: id("Martyr's Seal"), check: t(30) });
+    // Two of three seals are enough, but the lid needs a second pair of hands.
+    expect(() => act({ type: 'hack', nodeId: id('Reliquary Lid'), check: t(30) })).toThrow(/partner/);
+    act({ type: 'helpPick', nodeId: id('Reliquary Lid') });
+    act({ type: 'hack', nodeId: id('Reliquary Lid'), check: t(30) });
+    expect(open(s, 'Reliquary Lid')).toBe(true);
+    expect(buildView(enc, s, rs).objectives?.find((o) => o.label === 'Take the relic')?.done).toBe(true);
   });
 });

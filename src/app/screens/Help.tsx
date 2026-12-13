@@ -165,6 +165,19 @@ export function Help() {
             <strong>Leave no trace.</strong> In Victory goals, add <em>the watch never hears</em> or <em>no trap goes off</em>. On a part, tick
             <em> Lock it again behind you</em> to make locking up a goal.
           </li>
+          <li>
+            <strong>Two ways in.</strong> Hold Shift while you drag a link to give a part a second way in, or use <em>Ways in</em> on its panel. Any one open
+            way reaches it. Tick <em>Secret</em> for a hidden way that only Inspect, a search of the part it starts from, a mechanism or you can reveal. Tick{' '}
+            <em>Latch from this side</em> for a door that opens by hand from inside.
+          </li>
+          <li>
+            <strong>Gates and helpers.</strong> <em>Needs open first</em> can ask for all the ticked parts or any number of them (two seals of three).{' '}
+            <em>Takes two pairs of hands</em> means someone must Help before it can be worked. A jamming plate can jam just its own section of the lock.
+          </li>
+          <li>
+            <strong>Mechanisms</strong> can open, disarm, reveal or lock other parts when worked. With <em>Re-secure on alarm</em> under Lock settings,
+            someone locks the last part the party opened when the watch comes. A command word that worked once is offered again on other parts.
+          </li>
           <li>Your work saves by itself. Use Export now and then to keep a backup file.</li>
         </ul>
 

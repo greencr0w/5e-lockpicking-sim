@@ -79,6 +79,16 @@ Try **Sample: The Steward's Office** to see these together.
 - **Several patrols and vials:** each patrol or acid vial keeps its own clock, and a vial can be set to ruin only certain contents.
 - **Leave no trace:** goals such as *the watch never hears* and *no trap goes off* hold until they break, and *lock it again behind you* needs the party to relock a part, with a key or with picks.
 
+- **Two ways in:** a part can sit behind more than one part (Shift-drag in the editor). Any one open way reaches it. A way in can be **secret** until Inspect, a search or a mechanism finds it, or a **one-way latch** that opens by hand from inside.
+- **Gates and helpers:** a part can need *any two of three* seals rather than all of them, or **two pairs of hands** (someone Helps first). A **jamming plate** can jam just its own section.
+- **Mechanisms and re-securing:** a lever or bell pull can open, disarm, reveal or lock other parts. With *re-secure on alarm*, the watch locks the last part the party opened. Command words that worked once are offered on other parts.
+
+Try **Sample: The Vestry Reliquary** to see those.
+
+| Two ways in, in the editor | Any two seals, two pairs of hands |
+| --- | --- |
+| ![The Vestry Reliquary in the editor: Cabinet Doors selected, with its Ways in list (the Vestry Bolt, and a secret way from the Crawlspace Hatch)](docs/screenshots/ways-in-editor.jpg) | ![The Vestry Reliquary run: the bolt lifted from the crawlspace side, two seals set, and the Reliquary Lid asking someone to hold it steady](docs/screenshots/ways-in-run.jpg) |
+
 | Keys, smashing, two patrols | Locking up behind you |
 | --- | --- |
 | ![The Steward's Office run: the Night Watch with the Steward behind it, and the strongbox panel with Try a key, wax impression and Smash it](docs/screenshots/keys-smash.jpg) | ![The Door Bolt panel with Lock it again behind you: a key from the ring or a thieves' tools check](docs/screenshots/relock.jpg) |
