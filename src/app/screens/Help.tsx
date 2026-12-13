@@ -153,6 +153,18 @@ export function Help() {
             <strong>Lock settings</strong> (click empty space on the map): the maker's mark (dwarven, elven, gnomish, guild), its condition (rusted, oiled, frozen,
             flooded), a curse (mimic, soulbound), the noise limit, picks breaking, and how long patrols and distractions take.
           </li>
+          <li>
+            <strong>Keys.</strong> Add keys under Lock settings, then tick <em>Keys that fit</em> on a part. The party can start with a key, or find it in a part
+            as it opens. Players can also take a wax impression of a keyhole and cut their own copy.
+          </li>
+          <li>
+            <strong>Parts with their own make.</strong> Any part can have its own maker's mark, condition and curse, and can be made smashable (AC, HP,
+            threshold). A concealed part has a search DC; players find it by searching the part it sits in.
+          </li>
+          <li>
+            <strong>Leave no trace.</strong> In Victory goals, add <em>the watch never hears</em> or <em>no trap goes off</em>. On a part, tick
+            <em> Lock it again behind you</em> to make locking up a goal.
+          </li>
           <li>Your work saves by itself. Use Export now and then to keep a backup file.</li>
         </ul>
 
@@ -168,6 +180,12 @@ export function Help() {
           <dd>While active, every other part is DC +10. Suppress it (Knock, or opening it) or end it (Dispel Magic).</dd>
           <dt>Patrol</dt>
           <dd>A countdown to the watch arriving. Distract it, keep quiet, or be gone before it ends.</dd>
+          <dt>Help</dt>
+          <dd>Another character steadies the wrench: the next pick on that part has advantage.</dd>
+          <dt>Take your time</dt>
+          <dd>With no pressure, a part you could open on a 20 opens after 10 rounds. Patrols keep walking, and traps that fire on a failure still go off once.</dd>
+          <dt>Smash</dt>
+          <dd>Attack a part against its AC. At 0 HP it breaks open for good. Loud, and it can ruin what is inside.</dd>
           <dt>Expertise</dt>
           <dd>Doubles the proficiency bonus on thieves' tools checks. Rogues get it at level 1.</dd>
         </dl>

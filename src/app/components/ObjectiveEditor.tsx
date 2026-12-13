@@ -1,4 +1,4 @@
-import { REWARD_KINDS } from '../../engine';
+import { REWARD_KINDS, isKeepObjective, objectiveLabel } from '../../engine';
 import type { Encounter, Objective, Reward } from '../../engine';
 
 /** Edits one victory objective: what players see, whether it's hidden, and its rewards. */
@@ -47,9 +47,25 @@ export const goalIdFor = (nodeId: string) => `goal-${nodeId}`;
 export function NodeGoal({ encounter, nodeId, nodeName, onEncounterChange }: { encounter: Encounter; nodeId: string; nodeName: string; onEncounterChange(patch: Partial<Encounter>): void }) {
   const list = encounter.objectives ?? [];
   const mine = list.find((o) => o.nodeId === nodeId && (o.kind === 'open' || o.kind === 'control'));
+  const relock = list.find((o) => o.nodeId === nodeId && o.kind === 'relocked');
+  const node = encounter.nodes.find((n) => n.id === nodeId);
+  const lockable = !!node && node.locked && ['directory', 'firewall', 'root', 'data'].includes(node.type);
   const set = (next: Objective[]) => onEncounterChange({ objectives: next.length ? next : undefined });
   return (
     <div className="goal-box">
+      {lockable && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!!relock}
+              onChange={(e) => set(e.target.checked ? [...list, { id: `relock-${nodeId}`, kind: 'relocked', nodeId }] : list.filter((o) => o !== relock))}
+            />
+            <strong>Lock it again behind you</strong> (a goal: open it, then lock it with a key or picks)
+          </label>
+          {relock && <ObjectiveFields objective={relock} placeholder={`Lock ${nodeName} again behind you`} onChange={(o) => set(list.map((x) => (x === relock ? o : x)))} />}
+        </>
+      )}
       <label className="check">
         <input
           type="checkbox"
@@ -67,7 +83,8 @@ export function NodeGoal({ encounter, nodeId, nodeName, onEncounterChange }: { e
 export function GoalSettings({ encounter, onChange }: { encounter: Encounter; onChange(patch: Partial<Encounter>): void }) {
   const list = encounter.objectives ?? [];
   const set = (next: Objective[]) => onChange({ objectives: next.length ? next : undefined });
-  const gm = list.filter((o) => o.kind === 'gm');
+  const gm = list.filter((o) => o.kind === 'gm' || isKeepObjective(o));
+  const has = (k: Objective['kind']) => list.some((o) => o.kind === k);
   return (
     <details className="panel" open={list.length > 0}>
       <summary>Victory goals ({list.length || 'the bolt'})</summary>
@@ -86,10 +103,10 @@ export function GoalSettings({ encounter, onChange }: { encounter: Encounter; on
         </label>
       )}
       {list
-        .filter((o) => o.kind !== 'gm')
+        .filter((o) => o.kind !== 'gm' && !isKeepObjective(o))
         .map((o) => (
           <p key={o.id} className="readout">
-            Goal: {o.label || (o.kind === 'root' ? 'Draw the bolt' : `Open ${encounter.nodes.find((n) => n.id === o.nodeId)?.name ?? '?'}`)}
+            Goal: {objectiveLabel(encounter, o)}
             {o.rewards?.length ? ` · ${o.rewards.length} reveal${o.rewards.length === 1 ? '' : 's'}` : ''}
             {o.hidden ? ' · secret' : ''}
           </p>
@@ -97,17 +114,31 @@ export function GoalSettings({ encounter, onChange }: { encounter: Encounter; on
       {gm.map((o) => (
         <div key={o.id} className="goal-box">
           <div className="inline-form">
-            <strong>GM-judged goal</strong>
+            <strong>{o.kind === 'quiet' ? 'Leave no trace: the watch never hears' : o.kind === 'untouched' ? 'Leave no trace: no trap goes off' : 'GM-judged goal'}</strong>
             <button type="button" className="btn" onClick={() => set(list.filter((x) => x !== o))}>
               Remove
             </button>
           </div>
-          <ObjectiveFields objective={o} placeholder="Escape unseen" onChange={(n) => set(list.map((x) => (x === o ? n : x)))} />
+          {isKeepObjective(o) && <p className="hint">Holds from the start. If it breaks, the run can't be won until you forgive it from the goals list.</p>}
+          <ObjectiveFields objective={o} placeholder={o.kind === 'gm' ? 'Escape unseen' : objectiveLabel(encounter, o)} onChange={(n) => set(list.map((x) => (x === o ? n : x)))} />
         </div>
       ))}
       <button type="button" className="btn" onClick={() => set([...list, { id: `goal-gm-${Date.now().toString(36)}`, kind: 'gm', label: '' }])}>
         Add a goal the GM ticks off (escape unseen, keep the guard asleep)
       </button>
+      <div className="btn-row">
+        {!has('quiet') && (
+          <button type="button" className="btn" onClick={() => set([...list, { id: 'keep-quiet', kind: 'quiet' }])}>
+            Leave no trace: the watch never hears
+          </button>
+        )}
+        {!has('untouched') && (
+          <button type="button" className="btn" onClick={() => set([...list, { id: 'keep-untouched', kind: 'untouched' }])}>
+            Leave no trace: spring no traps
+          </button>
+        )}
+      </div>
+      <p className="hint">To make locking up behind you a goal, tick "Lock it again behind you" on the part.</p>
     </details>
   );
 }

@@ -59,9 +59,28 @@ describe('keys', () => {
     s = run(enc, s, { type: 'impression', nodeId: ids.pin!, check: T(10) });
     expect(s.impressions).toEqual([ids.pin]);
     s = run(enc, s, { type: 'cutKey', nodeId: ids.pin!, check: T(15) });
-    expect(s.keyring?.[0]).toMatchObject({ fits: [ids.pin], copy: true });
+    expect(s.keyring?.[0]).toMatchObject({ fits: [ids.pin, ids.bolt], copy: true });
     s = run(enc, s, { type: 'useKey', nodeId: ids.pin!, keyId: s.keyring![0]!.id });
     expect(nodeState(s, ids.pin!).unlocked).toBe(true);
+    expect(s.root).toBe(true);
+  });
+
+  it("a copied door key stops at the door's bolt, not the strongbox behind it", () => {
+    const { enc, ids } = lock((add, ids) => add('chest', 'directory', { tier: 1, parentId: ids.bolt! }));
+    let s = run(enc, startSession(enc, rs), { type: 'impression', nodeId: ids.pin!, check: T(30) });
+    s = run(enc, s, { type: 'cutKey', nodeId: ids.pin!, check: T(30) });
+    expect(s.keyring![0]!.fits).toEqual([ids.pin, ids.bolt]);
+    s = run(enc, s, { type: 'useKey', nodeId: ids.pin!, keyId: s.keyring![0]!.id });
+    expect(nodeState(s, ids.bolt!).unlocked).toBe(true);
+    expect(nodeState(s, ids.chest!).unlocked).toBe(false);
+  });
+
+  it('a key for the bolt is tried at the first pin of its keyhole', () => {
+    const { enc: base, ids } = lock();
+    const enc = { ...base, keys: [{ id: 'k1', name: 'Iron key', fits: [ids.bolt!], held: true }] };
+    const s = run(enc, startSession(enc, rs), { type: 'useKey', nodeId: ids.pin!, keyId: 'k1' });
+    expect(nodeState(s, ids.bolt!).unlocked).toBe(true);
+    expect(s.root).toBe(true);
   });
 
   it('players never see which parts a key fits', () => {
@@ -119,6 +138,14 @@ describe('traps on opening, hidden places, smashing', () => {
     s = run(enc, s, { type: 'hack', nodeId: ids.box!, check: T(30) });
     expect(nodeState(s, ids.needle!).fired).toBe(true);
     expect(s.log.some((l) => l.event === 'trap-on-open')).toBe(true);
+  });
+
+  it('a key in a hidden, never-locked compartment is picked up when it is found', () => {
+    const { enc: base, ids } = lock((add, ids) => add('false', 'data', { parentId: ids.box!, hidden: true, locked: false }));
+    const enc = { ...base, keys: [{ id: 'k', name: 'Small key', fits: [ids.pin!], foundIn: ids.false! }] };
+    let s = run(enc, startSession(enc, rs), { type: 'gmUnlock', nodeId: ids.box!, unlocked: true });
+    s = run(enc, s, { type: 'searchTraps', nodeId: ids.box!, check: T(20) });
+    expect(s.keyring?.map((k) => k.id)).toEqual(['k']);
   });
 
   it('searching an open part finds a hidden compartment at its search DC', () => {
@@ -214,6 +241,15 @@ describe('leave no trace', () => {
     t = run(enc, t, { type: 'relock', nodeId: ids.bolt!, check: T(30) });
     expect(t.complete ?? null).toBeNull();
     expect(buildView(enc, t, rs).objectives!.find((o) => o.id === 'o3')).toMatchObject({ keep: true, broken: true, done: false });
+  });
+
+  it("locking the door's bolt locks the door, not the open strongbox behind it", () => {
+    const { enc, ids } = lock((add, ids) => add('chest', 'directory', { tier: 1, parentId: ids.bolt! }));
+    let s = run(enc, startSession(enc, rs), { type: 'gmUnlock', nodeId: ids.bolt!, unlocked: true });
+    s = run(enc, s, { type: 'hack', nodeId: ids.chest!, check: T(30) });
+    s = run(enc, s, { type: 'relock', nodeId: ids.bolt!, check: T(30) });
+    expect(nodeState(s, ids.pin!).unlocked).toBe(false);
+    expect(nodeState(s, ids.chest!).unlocked).toBe(true);
   });
 
   it('a smashed part will not lock again', () => {

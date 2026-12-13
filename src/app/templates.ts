@@ -32,6 +32,8 @@ export interface Template {
   objectives?: [kind: Objective['kind'], key: string | undefined, label: string, rewards?: Objective['rewards'], hidden?: boolean][];
   objectiveMode?: Encounter['objectiveMode'];
   loot?: string;
+  /** Keys: [name, part keys it fits, part key it is found in, held from the start, GM note]. */
+  keys?: [name: string, fits: string[], foundIn?: string, held?: boolean, note?: string][];
 }
 
 /** Builds a fresh lock (new ids every time) from a template. */
@@ -70,6 +72,18 @@ export function buildTemplate(ruleset: Ruleset, t: Template): Encounter {
     ...(objectives.length ? { objectives } : {}),
     ...(t.objectiveMode ? { objectiveMode: t.objectiveMode } : {}),
     ...(t.loot ? { loot: t.loot } : {}),
+    ...(t.keys?.length
+      ? {
+          keys: t.keys.map(([name, fits, foundIn, held, note], i) => ({
+            id: `key-${i + 1}`,
+            name,
+            fits: fits.map((k) => ids[k] ?? missing(t, k)),
+            ...(foundIn ? { foundIn: ids[foundIn] ?? missing(t, foundIn) } : {}),
+            ...(held ? { held: true } : {}),
+            ...(note ? { note } : {}),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -356,6 +370,36 @@ export const TEMPLATES: Template[] = [
       ['root', undefined, 'Open the Guildmaster\'s Lock', [{ kind: 'lore', title: 'The empty chair', text: 'Whoever opens it may claim the Guildmaster\'s seat. The last one to try still limps.' }], true],
     ],
     objectiveMode: 'all',
+  },
+  {
+    id: 'stewards-office',
+    name: "Sample: The Steward's Office",
+    description:
+      'A quiet burglary with no trace left behind: two patrols on their own clocks, a key hidden in a false bottom, a wax impression of the door, a needle that fires when the lid lifts, a strongbox you could smash (and ruin the deeds), and locking up on the way out.',
+    shows: ['Keys', 'Wax impression', 'Hidden compartment', 'Smashing', 'Two patrols', 'Leave no trace', 'Mixed parts'],
+    face: { name: 'Office Door', x: 480, content: "The steward's office, second floor of the counting house. The night watch passes every few minutes; the steward himself comes back at midnight." },
+    settings: { noiseLimit: 8, takeTimeRounds: 10, partyLevel: 3, traceRounds: 12 },
+    specs: [
+      ['watch', 'trace', 'entry', 0, 160, { name: 'Night Watch', tier: 2, rounds: 12, variant: 'lockout', content: 'Two watchmen with a lantern. They try every door handle.' }],
+      ['steward', 'trace', 'entry', 0, 320, { name: 'The Steward Returns', tier: 3, rounds: 20, variant: 'located', content: 'The steward climbs the stairs, keys jingling.' }],
+      ['doorPins', 'directory', 'entry', 480, 160, { name: 'Door Pins', tier: 2, condition: 'rusted', content: "The door lock is old and crusted. A copy of the steward's key would be so much easier." }],
+      ['doorBolt', 'root', 'doorPins', 480, 300, { name: 'Door Bolt', tier: 2, content: 'The bolt slides back. The office smells of ink and candle wax.' }],
+      ['desk', 'directory', 'doorBolt', 300, 460, { name: 'Desk Drawer', tier: 1, condition: 'oiled', object: { ac: 15, hp: 3 } }],
+      ['ledger', 'data', 'desk', 300, 600, { name: 'Ledger', locked: false, content: 'Ordinary accounts. Too ordinary. The drawer seems shallow for its size.' }],
+      ['falseBottom', 'data', 'desk', 160, 600, { name: 'False Bottom', locked: false, hidden: true, searchDc: 15, content: 'The real accounts, and a heavy iron key tied with red thread.' }],
+      ['box', 'directory', 'doorBolt', 660, 460, { name: 'Iron Strongbox', tier: 4, maker: 'dwarven', object: { ac: 19, hp: 10, threshold: 5, fragile: true }, content: 'Dwarven iron. Hard to force, harder to smash, and whatever is inside would not survive it.' }],
+      ['deeds', 'data', 'box', 660, 600, { name: 'Coin and Deeds', locked: false, content: '40 gp in a purse, and the deeds to the warehouse on Tanner Street.' }],
+      ['needle', 'feedback', 'doorBolt', 840, 460, { name: 'Lid Needle', tier: 2, trigger: 'open', guardKeys: ['box'], hidden: true, content: 'A needle in the lid hinge, wet with something dark.' }],
+    ],
+    keys: [
+      ['Strongbox key', ['box'], 'falseBottom', false, 'Hidden in the false bottom of the desk drawer.'],
+      ["Steward's office key", ['doorBolt'], undefined, false, 'The steward wears it on his belt. Lift it, or take a wax impression of the door and cut your own.'],
+    ],
+    objectives: [
+      ['open', 'deeds', 'Take the deeds', [{ kind: 'loot', title: 'The deeds', text: 'The warehouse on Tanner Street is yours, if no one knows who took them.' }]],
+      ['relocked', 'doorBolt', 'Lock the office behind you'],
+      ['untouched', undefined, 'Leave no trace: spring no traps'],
+    ],
   },
 ];
 

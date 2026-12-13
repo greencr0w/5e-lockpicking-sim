@@ -1,6 +1,7 @@
 import { ExtrasSettings } from './ExtrasSettings';
 import { getSetting, isCountermeasure, NODE_CATEGORY } from '../../engine';
 import type { Encounter, NetNode, NodePatch, Ruleset, TrapTrigger } from '../../engine';
+import { KeysEditor, PartExtras, isLockRuleset } from './PartExtras';
 import { Icon, iconFor } from '../icons';
 import { PuzzleEditor } from './PuzzleEditor';
 import { WardEditor } from './WardEditor';
@@ -22,7 +23,7 @@ const TYPE_HELP: Record<string, string> = {
   feedback: 'Poison needle: 1 piercing + 2d10 poison, DC 15 Constitution save or poisoned for 1 hour.',
   shockgrid: 'Blades, darts or a glyph. Dexterity save for damage from the SRD trap table (save DC and dice by tier and character level).',
   lockout: 'Jams the lock. Nothing more can be picked until it is cleared with Strength or thieves\' tools.',
-  wipe: 'Acid vial: after a warning, ruins every Contents part. The picker gets one grab to save something.',
+  wipe: 'Acid vial: after a warning, ruins every Contents part (or only the ones you tick). The picker gets one grab to save something. Several vials each keep their own clock.',
   'fake-shell': 'False set: a narrow success (beat by less than 5) on a guarded part only feels set. Players see the text below. Noticing it: Investigation at DC +3.',
   trace: 'A patrol walking its rounds, separate from the lock. Counts down from the start, then arrives. It cannot be picked: the lockpicker can distract it before starting, and the others once more than 2 parts are open (+2 rounds each time, DC +1 as they grow suspicious).',
   reveal: 'Once open, shows every concealed part.',
@@ -270,7 +271,7 @@ export function NodeInspector({
           </label>
           <label className="check">
             <input type="checkbox" checked={node.hidden} onChange={(e) => onChange({ hidden: e.target.checked })} />
-            Concealed (found only by Inspect, Detect Magic or the GM)
+            Concealed (found by searching the part it sits in, Inspect, Detect Magic or the GM)
           </label>
           <label className="check">
             <input type="checkbox" checked={node.membersOnly} onChange={(e) => onChange({ membersOnly: e.target.checked })} />
@@ -288,6 +289,7 @@ export function NodeInspector({
         {contentLabel(node)}
         <textarea rows={node.type === 'data' || node.type === 'fake-shell' ? 8 : 3} value={node.content} onChange={(e) => onChange({ content: e.target.value })} />
       </label>
+      <PartExtras node={node} encounter={encounter} ruleset={ruleset} onChange={onChange} onEncounterChange={onEncounterChange} />
       {!isEntry && onEncounterChange && <NodeGoal encounter={encounter} nodeId={node.id} nodeName={node.name} onEncounterChange={onEncounterChange} />}
       {!isEntry && (
         <button className="btn btn--danger" onClick={onDelete}>
@@ -366,6 +368,7 @@ export function EncounterSettings({
         Behind the lock <span className="hint">(players see this on the victory card: loot, a room, a body)</span>
         <textarea rows={3} value={encounter.loot ?? ''} onChange={(e) => onChange({ loot: e.target.value || undefined })} />
       </label>
+      {isLockRuleset(ruleset) && <KeysEditor encounter={encounter} onChange={onChange} />}
       <GoalSettings encounter={encounter} onChange={onChange} />
       <ExtrasSettings encounter={encounter} onChange={onChange} />
       <ShareTemplate encounter={encounter} noun="lock" />

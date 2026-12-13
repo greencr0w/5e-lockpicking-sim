@@ -371,6 +371,14 @@ export function Console({
                   searchTraps: check((c) => ({ type: 'searchTraps', nodeId: node.id, check: c })),
                   force: check((c) => ({ type: 'force', nodeId: node.id, check: c })),
                   knock: () => act({ type: 'knock', nodeId: node.id }),
+                  useKey: (keyId) => act({ type: 'useKey', nodeId: node.id, keyId }),
+                  impression: check((c) => ({ type: 'impression', nodeId: node.id, check: c })),
+                  helpPick: () => act({ type: 'helpPick', nodeId: node.id }),
+                  takeTime: (bonus) => act({ type: 'takeTime', nodeId: node.id, bonus }),
+                  strike: (c, damage) => dispatch({ type: 'strike', nodeId: node.id, check: { ...c, actor: actorId }, damage }),
+                  relockKey: (keyId) => act({ type: 'relock', nodeId: node.id, keyId }),
+                  relockPick: check((c) => ({ type: 'relock', nodeId: node.id, check: c })),
+                  treat: () => act({ type: 'treatLock', nodeId: node.id }),
                   ward: {
                     check: (purpose) => check((c) => ({ type: 'wardCheck', nodeId: node.id, purpose, check: c })),
                     word: (text) => act({ type: 'wardWord', nodeId: node.id, text }),
@@ -392,6 +400,7 @@ export function Console({
               </p>
             )}
             <Goals view={view} gm={gm} onGm={(id, done) => act({ type: 'gmObjective', objectiveId: id, done })} />
+            <KeyRing view={view} gm={gm} canAct={canAct} ruleset={ruleset} hacker={hacker} onCut={(nodeId) => check((c) => ({ type: 'cutKey', nodeId, check: c }))} />
             {view.copied.length > 0 && (
               <details className="panel">
                 <summary>Grabbed ({view.copied.length})</summary>
@@ -516,18 +525,20 @@ function Goals({ view, gm, onGm }: { view: View; gm: boolean; onGm(id: string, d
   return (
     <details className="panel goals" open>
       <summary>
-        Goals ({list.filter((o) => o.done).length}/{list.length})
+        Goals ({list.filter((o) => o.done).length}/{list.length}){list.some((o) => o.broken) ? ' · one is lost' : ''}
       </summary>
       {list.map((o) => (
         <div key={o.id} className={`goal ${o.done ? 'is-done' : ''}`}>
           <div className="row">
-            {gm && o.kind === 'gm' ? (
-              <label className="check">
+            {gm && (o.kind === 'gm' || o.keep) ? (
+              <label className="check" title={o.keep ? 'Untick to break it by hand; tick to forgive it' : undefined}>
                 <input type="checkbox" checked={o.done} onChange={(e) => onGm(o.id, e.target.checked)} /> {o.label}
+                {o.broken ? ' (broken)' : ''}
               </label>
             ) : (
-              <span>
-                {o.done ? '✓' : '○'} {o.label}
+              <span className={o.broken ? 'goal--broken' : ''}>
+                {o.broken ? '✗' : o.done ? '✓' : '○'} {o.label}
+                {o.keep && !o.broken ? <span className="hint"> (keep it that way)</span> : null}
               </span>
             )}
             {gm && o.hidden && <span className="chip" title="Players learn of it when it's done">secret</span>}
@@ -691,8 +702,13 @@ function Alerts({
       )}
       {view.trace && (
         <div className="alert alert--danger" role="alert">
-          <strong>PATROL</strong> <span className="clock">{clockText(view.trace, now)}</span>
+          <strong>PATROL</strong> {view.patrolsBehind?.length ? <span>{view.trace.nodeName}: </span> : null}<span className="clock">{clockText(view.trace, now)}</span>
           {view.trace.paused && <span>(paused)</span>}
+          {view.patrolsBehind?.length ? (
+            <p className="hint">
+              Also on the way: {view.patrolsBehind.map((c) => `${c.nodeName} (${clockText(c, now)})`).join(', ')}. Distractions draw off the nearest.
+            </p>
+          ) : null}
           {view.patrol && <DistractPatrol view={view} gm={gm} hacker={hacker} ruleset={ruleset} onSubmit={act.distract} />}
           {canAct && <>{!view.patrol && <details>
             <summary>Keep quiet (slow them)</summary>
@@ -717,6 +733,7 @@ function Alerts({
         <div className="alert alert--danger" role="alert">
           <strong>ACID</strong> ruins the contents in <span className="clock">{clockText(view.purge, now)}</span>
           {view.purge.paused && <span>(paused)</span>}
+          {view.purgesBehind?.length ? <p className="hint">More acid eating through: {view.purgesBehind.map((c) => `${c.nodeName} (${clockText(c, now)})`).join(', ')}.</p> : null}
           {canAct && !view.purge.copyUsed && copyable.length > 0 && (
             <details>
               <summary>Grab something (one attempt)</summary>
@@ -785,6 +802,14 @@ interface NodeActions {
   searchTraps(c: CheckInput): void;
   force(c: CheckInput): void;
   knock(): void;
+  useKey(keyId: string): void;
+  impression(c: CheckInput): void;
+  helpPick(): void;
+  takeTime(bonus: number): void;
+  strike(c: CheckInput, damage: string): void;
+  relockKey(keyId: string): void;
+  relockPick(c: CheckInput): void;
+  treat(): void;
   ward: WardActions;
   solve(answer: unknown): void;
   gmUnlock(u: boolean): void;
@@ -833,7 +858,25 @@ function NodePanel({
         {node.dc !== undefined && node.type !== 'entry' ? ` · DC ${node.dc}` : ''} · {node.erased ? 'ruined' : node.destroyed ? 'destroyed' : node.unlocked ? 'open' : 'locked'}
       </p>
 
-      {node.erased && <p className="hint">Ruined by acid.</p>}
+      {node.erased && <p className="hint">Ruined{node.broken ? '' : ' by acid'}.</p>}
+      {(node.condition || node.maker) && (
+        <p className="readout">
+          {[node.maker && node.maker !== 'none' ? `${node.maker} work` : '', node.condition && node.condition !== 'sound' ? node.condition : ''].filter(Boolean).join(' · ')}
+        </p>
+      )}
+      {node.broken && <p className="hint">Smashed open. It won't lock again.</p>}
+      {node.relocked && !node.unlocked && <p className="hint">Locked again behind you.</p>}
+      {node.breakable && !node.unlocked && node.breakable.damage > 0 && (
+        <p className="readout">
+          Damage dealt: {node.breakable.damage}
+          {node.breakable.hp ? ` of ${node.breakable.hp}` : ''}
+        </p>
+      )}
+      {canAct && node.needsTreatment && (
+        <button className="btn" onClick={act.treat} title="Takes 3 rounds">
+          {node.needsTreatment === 'frozen' ? `Thaw ${node.name}` : `Drain ${node.name}`}
+        </button>
+      )}
 
       {node.unlocked && !node.erased && (
         <>
@@ -847,6 +890,20 @@ function NodePanel({
             <details>
               <summary className="hint">Feels too easy? Check for a false set</summary>
               <CheckForm ruleset={ruleset} title="Check for a false set" check={ruleset.checks.spotDecoy} onSubmit={act.spot} />
+            </details>
+          )}
+          {canAct && !isCountermeasure(node.type) && node.type !== 'threat' && (
+            <details>
+              <summary className="hint">Search {node.type === 'entry' ? 'around the lock' : `inside ${node.name}`} for anything hidden</summary>
+              <CheckForm ruleset={ruleset} title={`Search ${node.name}`} check="Intelligence (Investigation) or Wisdom (Perception)" onSubmit={act.searchTraps} modifiers={modifiers} feedback={hacker?.feedback} />
+            </details>
+          )}
+          {canAct && node.canRelock && (
+            <details>
+              <summary className="hint">Lock it again behind you</summary>
+              {(view.keyring?.length ?? 0) > 0 && <KeyPicker keys={view.keyring!} label="With a key (free and quiet)" onPick={act.relockKey} />}
+              <CheckForm ruleset={ruleset} title={`Lock ${node.name} with picks`} check="Dexterity with thieves' tools" dc={node.dc} onSubmit={act.relockPick} suggestedBonus={pickBonus(hacker)} />
+              {node.type === 'root' && <p className="hint">Locking the bolt locks the whole lock again: every pin and ward.</p>}
             </details>
           )}
         </>
@@ -881,18 +938,39 @@ function NodePanel({
             onSubmit={act.hack}
             modifiers={node.type === 'skill' || node.puzzle?.mode === 'hints' ? undefined : modifiers}
             feedback={hacker?.feedback}
-            preset={node.puzzle ? undefined : view.autoModifiers}
+            preset={node.puzzle ? undefined : (node.autoModifiers ?? [])}
             suggestedBonus={node.puzzle?.mode !== 'hints' && checkLabel(ruleset, node, skill) === ruleset.checks.hack ? pickBonus(hacker) : null}
             boost={nodeBoost(view, node)}
             timing={view.timingBar && node.puzzle?.mode !== 'hints' && !isCountermeasure(node.type) && node.type !== 'skill' ? { dc: node.dc } : null}
           />
           {view.tells && !node.listened && !isCountermeasure(node.type) && node.type !== 'skill' && <Listen node={node} ruleset={ruleset} sound={sound} onSubmit={act.listen} />}
+          {!isCountermeasure(node.type) && node.type !== 'skill' && node.type !== 'threat' && (
+            <div className="btn-row">
+              {!node.edge?.from.includes('help from') && (
+                <button className="btn" onClick={act.helpPick} title="The Help action: another character steadies the tension wrench">
+                  Help (next pick has advantage)
+                </button>
+              )}
+            </div>
+          )}
+          {(view.takeTimeRounds ?? 0) > 0 && !isCountermeasure(node.type) && node.type !== 'skill' && node.type !== 'threat' && (
+            <TakeTime rounds={view.takeTimeRounds!} hacker={hacker} onGo={act.takeTime} />
+          )}
         </>
       )}
 
+      {canAct && node.keyable && (view.keyring?.length ?? 0) > 0 && <KeyPicker keys={view.keyring!} label={`Try a key in ${node.name}`} onPick={act.useKey} />}
       {canAct && !node.unlocked && !node.erased && !node.destroyed && !isCountermeasure(node.type) && node.type !== 'threat' && node.type !== 'entry' && (
         <div className="lockcraft">
           <p className="lockcraft__title">Other ways</p>
+          {node.impressionable && (
+            <details>
+              <summary>Take a wax impression</summary>
+              <p className="hint">Press wax into the keyway to cut a key later (an hour's work, from the key ring panel). Quiet.</p>
+              <CheckForm ruleset={ruleset} title={`Wax impression of ${node.name}`} check="Dexterity with thieves' tools" dc={node.dc} onSubmit={act.impression} suggestedBonus={pickBonus(hacker)} />
+            </details>
+          )}
+          {node.breakable && <Smash node={node} ruleset={ruleset} onSubmit={act.strike} />}
           <details>
             <summary>Search for traps</summary>
             <CheckForm ruleset={ruleset} title={`Search ${node.name} for traps`} check="Wisdom (Perception) or Intelligence (Investigation)" onSubmit={act.searchTraps} modifiers={modifiers} feedback={hacker?.feedback} />
@@ -1170,6 +1248,130 @@ function Hackers({
           </button>
         )}
       </div>
+    </details>
+  );
+}
+
+/** Pick a key from the party's ring and try it. */
+function KeyPicker({ keys, label, onPick }: { keys: NonNullable<View['keyring']>; label: string; onPick(id: string): void }) {
+  const [id, setId] = useState(keys[0]?.id ?? '');
+  const cur = keys.some((k) => k.id === id) ? id : (keys[0]?.id ?? '');
+  return (
+    <form
+      className="inline-form key-picker"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (cur) onPick(cur);
+      }}
+    >
+      <label className="field field--inline">
+        {label}
+        <select value={cur} onChange={(e) => setId(e.target.value)}>
+          {keys.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="submit" className="btn btn--primary">
+        Turn it
+      </button>
+    </form>
+  );
+}
+
+/** Work the part slowly until it gives (no roll), if the picker could make the DC at all. */
+function TakeTime({ rounds, hacker, onGo }: { rounds: number; hacker?: HackerState; onGo(bonus: number): void }) {
+  const sheet = pickBonus(hacker);
+  const [bonus, setBonus] = useState(String(sheet?.value ?? 0));
+  return (
+    <details>
+      <summary className="hint">No rush? Take your time ({rounds} rounds)</summary>
+      <p className="hint">
+        With no one pressing you, work it until it gives: if you could make the DC on a 20, it opens after {rounds} rounds. Patrols keep walking, and traps that fire on a failure
+        still go off once from the slips along the way.
+      </p>
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onGo(Number.parseInt(bonus, 10) || 0);
+        }}
+      >
+        {!sheet && (
+          <label className="field field--inline">
+            Your pick bonus
+            <input className="num" type="number" value={bonus} onChange={(e) => setBonus(e.target.value)} />
+          </label>
+        )}
+        <button type="submit" className="btn">
+          Take your time
+        </button>
+      </form>
+    </details>
+  );
+}
+
+/** Smash a part: an attack roll against its AC, then damage (a number, or dice the app rolls). */
+function Smash({ node, ruleset, onSubmit }: { node: ViewNode; ruleset: Ruleset; onSubmit(c: CheckInput, damage: string): void }) {
+  const [damage, setDamage] = useState('1d8+3');
+  return (
+    <details>
+      <summary>Smash it (loud)</summary>
+      <p className="hint">Attack it with a weapon or a hammer. Every alarm hears it.{node.breakable?.ac ? ` AC ${node.breakable.ac}, ${node.breakable.hp} HP${node.breakable.threshold ? `, threshold ${node.breakable.threshold}` : ''}.` : ''}</p>
+      <CheckForm ruleset={ruleset} title={`Attack ${node.name}`} check="Attack roll" onSubmit={(c) => onSubmit(c, damage)} submitLabel="Attack">
+        <label className="field">
+          Damage on a hit <span className="hint">(a number, or dice such as 1d8+3)</span>
+          <input value={damage} onChange={(e) => setDamage(e.target.value)} />
+        </label>
+      </CheckForm>
+    </details>
+  );
+}
+
+/** The party's keys and wax impressions. The GM also sees every key in the lock and where it is. */
+function KeyRing({ view, gm, canAct, ruleset, hacker, onCut }: { view: View; gm: boolean; canAct: boolean; ruleset: Ruleset; hacker?: HackerState; onCut(nodeId: string): (c: CheckInput) => void }) {
+  const ring = view.keyring ?? [];
+  const imps = view.impressions ?? [];
+  const all = gm ? (view.keys ?? []) : [];
+  if (!ring.length && !imps.length && !all.length) return null;
+  const nameOf = (id: string) => view.nodes.find((n) => n.id === id)?.name ?? '?';
+  return (
+    <details className="panel keyring" open>
+      <summary>Key ring ({ring.length})</summary>
+      {ring.length ? (
+        <ul className="keys">
+          {ring.map((k) => (
+            <li key={k.id}>
+              🗝 {k.name}
+              {gm && <span className="hint"> fits {k.fits.map(nameOf).join(', ') || 'nothing'}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">No keys yet.</p>
+      )}
+      <p className="hint">Select a part and use "Try a key". A key that fits opens it without a sound.</p>
+      {imps.map((i) => (
+        <details key={i.id}>
+          <summary>Wax impression of {i.name}: cut a key</summary>
+          <p className="hint">An hour with a file and a blank. Failing by 5 or more ruins the impression.</p>
+          {canAct && <CheckForm ruleset={ruleset} title={`Cut a key for ${i.name}`} check="Dexterity with tinker's tools or thieves' tools" dc={view.showDcs ? i.dc : undefined} onSubmit={onCut(i.id)} suggestedBonus={pickBonus(hacker)} />}
+        </details>
+      ))}
+      {gm && all.length > 0 && (
+        <details>
+          <summary className="badge-gm">GM: every key</summary>
+          {all.map((k) => (
+            <p key={k.id} className="hint">
+              {k.name}: fits {k.fits.map(nameOf).join(', ') || 'nothing'}
+              {k.held ? ' · the party starts with it' : k.foundIn ? ` · found in ${nameOf(k.foundIn)}` : ''}
+              {k.note ? ` · ${k.note}` : ''}
+            </p>
+          ))}
+        </details>
+      )}
     </details>
   );
 }

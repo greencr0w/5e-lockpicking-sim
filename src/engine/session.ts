@@ -356,6 +356,8 @@ function onUnlock(enc: Encounter, s: Session, rs: Ruleset, node: NetNode): NetNo
       break;
   }
   found.push(...cascadeDiscover(enc, s, node.id));
+  // Keys lying in parts that were never locked are picked up as those parts come into reach.
+  for (const f of found) if (isOpen(s, f.id)) collectKeys(enc, s, f);
   return found;
 }
 
@@ -1210,7 +1212,13 @@ export function searchTraps(enc: Encounter, session: Session, rs: Ruleset, nodeI
   if (found.length) pushLog(s, 'warning', 'traps-found', `You find a trap on ${node.name}: ${found.map((t) => t.name).join(', ')}.`, { nodeId });
   if (hidden.length) pushLog(s, 'success', 'hidden-found', `HIDDEN: searching ${node.name} turns up ${hidden.map((c) => c.name).join(', ')}.`, { nodeId });
   if (!found.length && !hidden.length) pushLog(s, 'info', 'traps-none', `You search ${node.name} and find ${isOpen(s, nodeId) ? 'nothing hidden' : 'no traps'}.`, { nodeId });
-  for (const c of hidden) if (isOpen(s, c.id)) logDiscovered(s, rs, cascadeDiscover(enc, s, c.id));
+  for (const c of hidden) {
+    if (!isOpen(s, c.id)) continue;
+    collectKeys(enc, s, c);
+    const more = cascadeDiscover(enc, s, c.id);
+    for (const m of more) if (isOpen(s, m.id)) collectKeys(enc, s, m);
+    logDiscovered(s, rs, more);
+  }
   return { session: s, found: [...found, ...hidden] };
 }
 
@@ -2057,6 +2065,27 @@ export function lockRules(rs: Ruleset): boolean {
   return rs.settings.some((d) => d.key === 'noiseLimit');
 }
 
+/** A bolt and its own lock: the pins and wards in front of it and the parts it waits on. */
+export function boltParts(enc: Encounter, rootId: string): Set<string> {
+  const mine = new Set<string>();
+  const addWithPins = (id: string) => {
+    const n = getNode(enc, id);
+    if (!n || mine.has(id)) return;
+    mine.add(id);
+    let cur = n.parentId;
+    while (cur) {
+      const p = getNode(enc, cur);
+      // Stop at another bolt: what lies in front of it is a different lock.
+      if (!p || (p.type !== 'directory' && p.type !== 'firewall')) break;
+      mine.add(p.id);
+      cur = p.parentId;
+    }
+    for (const r of n.requires ?? []) addWithPins(r);
+  };
+  addWithPins(rootId);
+  return mine;
+}
+
 /**
  * The bolt is drawn: every pin, ward and bolt counts as open, so whatever sits
  * behind them (contents, mechanisms, traps on them) can be reached. In the
@@ -2070,20 +2099,7 @@ export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Se
   const roots = enc.nodes.filter((n) => n.type === 'root');
   const openRoots = roots.filter((n) => isOpen(session, n.id));
   const mine = new Set<string>();
-  const addWithPins = (id: string) => {
-    const n = getNode(enc, id);
-    if (!n || mine.has(id)) return;
-    mine.add(id);
-    let cur = n.parentId;
-    while (cur) {
-      const p = getNode(enc, cur);
-      if (!p || (p.type !== 'directory' && p.type !== 'firewall' && p.type !== 'root')) break;
-      mine.add(p.id);
-      cur = p.parentId;
-    }
-    for (const r of n.requires ?? []) addWithPins(r);
-  };
-  for (const r of openRoots.length ? openRoots : roots) addWithPins(r.id);
+  for (const r of openRoots.length ? openRoots : roots) for (const id of boltParts(enc, r.id)) mine.add(id);
   // A lock with no bolt at all: every pin and ward, as before.
   const lockParts = (n: NetNode) => (roots.length ? mine.has(n.id) : true);
   const parts = enc.nodes.filter((n) => (n.type === 'directory' || n.type === 'firewall' || n.type === 'root') && lockParts(n) && !isOpen(session, n.id) && !wardBars(n, session));
@@ -2103,6 +2119,7 @@ export function openWholeLock(enc: Encounter, session: Session, rs: Ruleset): Se
   }
   for (const n of parts) found.push(...cascadeDiscover(enc, s, n.id));
   found.push(...cascadeDiscover(enc, s, entryNode(enc).id));
+  for (const f of found) if (isOpen(s, f.id)) collectKeys(enc, s, f);
   logDiscovered(s, rs, found);
   return s;
 }
@@ -2129,7 +2146,8 @@ export function objectiveDone(enc: Encounter, s: Session, o: Objective): boolean
       return s.root;
     case 'open':
     case 'control':
-      return !!o.nodeId && !!getNode(enc, o.nodeId) && isOpen(s, o.nodeId);
+      // Contents left unlocked still have to be reached: open, found, and nothing shut in front of them.
+      return !!o.nodeId && !!getNode(enc, o.nodeId) && isOpen(s, o.nodeId) && nodeState(s, o.nodeId).discovered && pathOpen(enc, s, o.nodeId);
     case 'gm':
       return (s.objectivesDone ?? []).includes(o.id);
     case 'quiet':
@@ -2581,6 +2599,19 @@ function closedAncestors(enc: Encounter, session: Session, nodeId: string): NetN
   return out;
 }
 
+/** This part and the pins, wards and bolts behind it, in order: one lock, one keyhole. */
+export function lockChain(enc: Encounter, nodeId: string): string[] {
+  const out = [nodeId];
+  for (let i = 0; i < out.length; i++) {
+    // The bolt ends the lock: pins hanging behind it belong to the next lock (a desk, a strongbox).
+    if (getNode(enc, out[i]!)?.type === 'root') continue;
+    for (const c of childrenOf(enc, out[i]!)) {
+      if ((c.type === 'directory' || c.type === 'firewall' || c.type === 'root') && !out.includes(c.id)) out.push(c.id);
+    }
+  }
+  return out;
+}
+
 /** Pins and wards in front of a part don't stop a key or a hammer; a shut bolt or box does. */
 function onlyPinsInFront(enc: Encounter, session: Session, nodeId: string): boolean {
   return closedAncestors(enc, session, nodeId).every((a) => a.type === 'directory' || a.type === 'firewall');
@@ -2629,12 +2660,15 @@ export function useKey(enc: Encounter, session: Session, rs: Ruleset, nodeId: st
   if (block === 'no-keyway') throw new Error(`${node.name} has no keyhole.`);
   if (block) throw new Error(`Cannot use a key on ${node.name}: ${block}`);
   const s = clone(session);
-  if (!key.fits.includes(nodeId)) {
+  // The keyhole serves the whole chain of pins and bolts behind it: a key for the bolt is tried at the first pin.
+  const targets = lockChain(enc, nodeId).filter((id) => key.fits.includes(id) && !isOpen(s, id));
+  if (!targets.length) {
     pushLog(s, 'failure', 'key-wrong', `${key.name} slides into ${node.name} but will not turn.`, { nodeId });
     return s;
   }
-  pushLog(s, 'success', 'key-turns', `The key turns: ${key.name} opens ${node.name} without a sound.`, { nodeId });
-  openWithPins(enc, s, rs, node);
+  const deepest = getNode(enc, targets.at(-1)!)!;
+  pushLog(s, 'success', 'key-turns', `The key turns: ${key.name} opens ${deepest.id === nodeId ? node.name : `${node.name} and ${deepest.name}`} without a sound.`, { nodeId });
+  openWithPins(enc, s, rs, deepest);
   return s;
 }
 
@@ -2665,7 +2699,7 @@ export function cutKeyDc(rs: Ruleset, enc: Encounter, node: NetNode): number {
   return 15 + (lockMaker(rs, enc, node) === 'dwarven' ? 5 : 0);
 }
 
-/** Cut a key from an impression: an hour's work. Success puts a copy that fits that one part on the ring; failing by 5 or more ruins the impression. */
+/** Cut a key from an impression: an hour's work. Success puts a copy on the ring that fits that keyhole (the part and the pins and bolts behind it); failing by 5 or more ruins the impression. */
 export function cutKey(enc: Encounter, session: Session, rs: Ruleset, nodeId: string, check: CheckInput): { session: Session; result: CheckResult } {
   const node = getNode(enc, nodeId);
   if (!node) throw new Error(`No node ${nodeId}`);
@@ -2674,7 +2708,7 @@ export function cutKey(enc: Encounter, session: Session, rs: Ruleset, nodeId: st
   const result = rs.resolveCheck(check, cutKeyDc(rs, enc, node));
   if (result.success) {
     s.impressions = s.impressions!.filter((id) => id !== nodeId);
-    const key: HeldKey = { id: `copy-${nodeId}`, name: `Cut key (${node.name})`, fits: [nodeId], copy: true };
+    const key: HeldKey = { id: `copy-${nodeId}`, name: `Cut key (${node.name})`, fits: lockChain(enc, nodeId), copy: true };
     s.keyring = [...(s.keyring ?? []).filter((k) => k.id !== key.id), key];
     pushLog(s, 'success', 'key-cut', `An hour with file and blank: ${key.name} is ready. ${result.total} vs DC ${result.dc}.`, { nodeId });
     s.log.at(-1)!.publicText = `An hour with file and blank: ${key.name} is ready.`;
@@ -2859,7 +2893,8 @@ export function relockPart(enc: Encounter, session: Session, rs: Ruleset, nodeId
       return { session: s, result };
     }
   } else throw new Error('Lock it with a key or with picks');
-  const parts = node.type === 'root' ? enc.nodes.filter((n) => (n.type === 'root' || n.type === 'directory' || n.type === 'firewall') && canRelock(enc, s, n.id)) : [node];
+  const own = node.type === 'root' ? boltParts(enc, node.id) : null;
+  const parts = own ? enc.nodes.filter((n) => own.has(n.id) && canRelock(enc, s, n.id)) : [node];
   for (const p of parts) {
     const ps = st(s, p);
     ps.unlocked = false;
